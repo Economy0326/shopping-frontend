@@ -1,73 +1,135 @@
-# Shopping Mall Frontend
+# 🛒 Shopping Frontend
 
-상품 탐색부터 장바구니, 회원 / 비회원 주문,
-주문 조회와 관리자 주문·반품 처리까지 구현한 쇼핑몰 프로젝트입니다.
+상품 탐색부터 옵션 선택, 장바구니, 회원·비회원 주문, 취소·반품까지 이어지는 쇼핑몰 Frontend 프로젝트입니다.
 
-프로젝트 진행 중 함께 개발하던 Backend 담당자가 빠졌지만,
-중단하지 않고 필요한 API 구조와 주문 정책을 정리하면서
-Frontend와 서버를 연결해 전체 주문 흐름을 마무리했습니다.
+React 기반 사용자 화면과 관리자 운영 화면을 구현했으며, NestJS Backend와 연동해 주문 이후의 상태 흐름까지 하나의 서비스로 연결했습니다.
 
-외부 PG와 택배사 API는 프로젝트 범위에서 제외하고,
-무통장 입금과 관리자 배송 처리를 기준으로 주문 흐름을 구성했습니다.
+외부 PG와 택배사 API는 범위에서 제외하고, 무통장 입금과 관리자 배송 처리 방식으로 주문 흐름 자체에 집중했습니다.
 
-## Screens
+## 주요 화면
 
-<p align="center">
-  <img src="./docs/screens/product-list.png" width="46%" />
-  <img src="./docs/screens/guest-checkout.png" width="46%" />
-</p>
+### 상품 탐색
 
-<p align="center">
-  <img src="./docs/screens/admin-orders.png" width="46%" />
-  <img src="./docs/screens/admin-returns.png" width="46%" />
-</p>
+<img src="./docs/screens/product-list.png" width="900" alt="상품 목록" />
 
-## 구현에서 중요하게 본 부분
+상품을 탐색하고 상세 페이지에서 옵션을 선택해 장바구니와 주문으로 이어집니다.
 
-### 회원 / 비회원 주문
+### 장바구니
 
-로그인 사용자와 비로그인 사용자의 주문 흐름을 나눴습니다.
+<img src="./docs/screens/cart.png" width="900" alt="장바구니" />
 
-비회원도 주문 이후 흐름을 이어갈 수 있도록
-주문번호와 주문 시 입력한 휴대폰 번호를 이용해
-주문 조회, 취소 요청과 반품 요청이 가능하도록 화면을 구성했습니다.
+같은 상품이라도 선택한 옵션 조합이 다르면 별도 항목으로 관리합니다.
 
-### 주문 이후 Flow
+### 회원 주문
 
-주문 생성에서 끝내지 않고 이후 상태도 이어서 확인할 수 있도록 구성했습니다.
+<img src="./docs/screens/checkout.png" width="900" alt="회원 주문" />
+
+로그인 사용자는 계정 정보를 기준으로 주문하며, Frontend는 사용자가 선택한 상품·옵션·수량을 주문 요청으로 정리합니다.
+
+### 비회원 주문
+
+<img src="./docs/screens/guest-checkout.png" width="900" alt="비회원 주문" />
+
+로그인하지 않아도 주문할 수 있으며, 주문 이후에는 주문번호와 주문 당시 휴대폰 번호를 기준으로 조회·취소·반품을 진행합니다.
+
+### 관리자 주문·반품
+
+<img src="./docs/screens/admin-orders.png" width="900" alt="관리자 주문 관리" />
+
+<img src="./docs/screens/admin-returns.png" width="900" alt="관리자 반품 관리" />
+
+관리자는 입금 확인, 배송 처리, 반품 승인·거절 등 주문 이후의 운영 상태를 관리합니다.
+
+---
+
+## 핵심 사용자 흐름
 
 ```text
-주문
+상품 탐색
+→ 옵션 선택
+→ 장바구니
+→ 체크아웃
+→ 회원 / 비회원 주문
 → 입금 확인
 → 배송
-→ 배송 완료
-→ 취소 / 반품
+→ 취소 또는 반품
 ```
 
-### 관리자 주문 처리
+## 핵심 구현 경험
 
-관리자가 주문 상태를 확인하고
-입금 확인, 배송 처리, 반품 승인 / 거절을 할 수 있는 화면을 구현했습니다.
+### 옵션을 기준으로 이어지는 주문 흐름
 
-### 개발 과정에서 바꾼 방식
+Frontend는 서버 내부 `variantId`를 직접 결정하지 않고 사용자가 선택한 `optionValues`를 전달합니다.
 
-처음에는 기능 구현부터 시작하면서
-Frontend와 Backend의 요청·응답 기준이나 주문 상태를 여러 번 수정해야 했습니다.
+실제 옵션 조합과 재고 가능 여부는 Backend가 다시 확인하도록 책임을 나눴습니다.
 
-이후에는 주문 상태와 예외 조건,
-요청·응답 구조를 먼저 정리한 뒤 구현하는 방식으로 바꿨습니다.
+### 회원·비회원 모두 이어지는 주문 경험
 
-익숙하지 않은 Backend 영역은 LLM을 활용해 필요한 부분을 확인했고,
-실제 화면과 연결하면서 기능이 정상적으로 동작하는지 확인했습니다.
+회원은 인증된 계정을 기준으로 주문에 접근하고, 비회원은 주문번호와 주문 당시 휴대폰 번호를 함께 사용합니다.
+
+로그인 여부와 관계없이 주문 이후 조회·취소·반품까지 이어질 수 있도록 흐름을 구성했습니다.
+
+### 인증이 끊겨도 현재 화면을 유지
+
+Access Token은 메모리에서 관리하고 Refresh Token은 HttpOnly Cookie를 사용합니다.
+
+앱 최초 진입에서는 refresh를 한 번 시도하지만, 일반 API에서 401이 발생하면 자동 refresh/retry를 반복하지 않고 현재 화면을 유지한 채 로그인 모달을 표시합니다.
+
+---
 
 ## Tech Stack
 
-`React` `JavaScript` `React Router`  
-`Axios` `Tailwind CSS`
+| 구분 | 기술 |
+| --- | --- |
+| Framework | React |
+| Language | JavaScript |
+| Routing | React Router |
+| API | Axios |
+| Styling | Tailwind CSS |
+| Auth | JWT Access Token + HttpOnly Refresh Token Cookie |
+| State | Context API, localStorage |
+| Build | React Scripts |
 
-## Run
+## 프로젝트 구조
+
+```text
+src
+├─ app
+├─ shared
+│  └─ api
+├─ features
+│  ├─ auth
+│  ├─ catalog
+│  ├─ cart
+│  ├─ checkout
+│  ├─ mypage
+│  ├─ qna
+│  └─ admin
+└─ ui
+   └─ components
+```
+
+## 실행
 
 ```bash
 npm install
 npm start
 ```
+
+Production build:
+
+```bash
+npm run build
+```
+
+## 환경 변수
+
+```env
+REACT_APP_API_BASE=http://localhost:8080
+REACT_APP_API_PREFIX=/api/v1
+```
+
+## Related
+
+- Backend: `shopping-backend`
+- 상세 설계 및 Troubleshooting: [Notion](https://app.notion.com/p/2d425931ce3580c98950e512d209cb54)
