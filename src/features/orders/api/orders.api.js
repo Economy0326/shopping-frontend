@@ -3,7 +3,6 @@ import { ORDERS } from "shared/api/endpoints";
 import { idemHeaders } from "shared/utils/idempotency";
 
 export const OrdersAPI = {
-  // POST /orders
   checkout(payload) {
     return request(ORDERS.ROOT, {
       method: "POST",
@@ -12,17 +11,14 @@ export const OrdersAPI = {
     });
   },
 
-  // GET /orders - 로그인 필요
   list(params = {}) {
     return request(ORDERS.ROOT, { params });
   },
 
-  // GET /orders/{id}
   get(id, params = {}) {
     return request(ORDERS.ID(id), { params });
   },
 
-  // POST /orders/guest/lookup
   guestLookup({ orderId, phone }) {
     return request(ORDERS.GUEST_LOOKUP, {
       method: "POST",
@@ -30,7 +26,6 @@ export const OrdersAPI = {
     });
   },
 
-  // POST /orders/{id}/confirm
   confirm(id, payload = {}) {
     const phone = payload?.phone;
 
@@ -42,7 +37,6 @@ export const OrdersAPI = {
     });
   },
 
-  // POST /orders/{id}/cancel-request
   cancelRequest({ orderId, reason, memo, phone }) {
     return request(ORDERS.CANCEL(orderId), {
       method: "POST",
@@ -56,7 +50,6 @@ export const OrdersAPI = {
     });
   },
 
-  // POST /orders/{id}/return-request
   returnRequest({ orderId, reason, memo, phone }) {
     return request(ORDERS.RETURN(orderId), {
       method: "POST",
@@ -70,7 +63,6 @@ export const OrdersAPI = {
     });
   },
 
-  // GET /orders/{id}/tracking
   track(id) {
     return request(ORDERS.TRACK(id));
   },
