@@ -21,6 +21,7 @@ export async function request(path, options = {}) {
     reqConfig.data = body;
   }
 
+  if (options.requireAccessToken) reqConfig.requireAccessToken = true;
   const res = await api.request(reqConfig);
 
   return res.data;
@@ -71,6 +72,8 @@ export function mapCheckoutErrorToUx(code, message, details) {
         action: { type: "go_cart", label: "장바구니로" },
       };
 
+    case "VARIANT_NOT_FOUND":
+    case "INVALID_VARIANT":
     case "INVALID_OPTION_COMBINATION":
       return {
         title: "옵션을 다시 확인해주세요",
@@ -87,10 +90,17 @@ export function mapCheckoutErrorToUx(code, message, details) {
         action: { type: "close", label: "확인" },
       };
 
+    case "INVALID_ORDER_AMOUNT":
+      return {
+        title: "주문 금액 확인",
+        message,
+        action: { type: "go_cart", label: "장바구니로" },
+      };
+
     case "VALIDATION_ERROR":
       return {
         title: "입력값이 올바르지 않습니다",
-        message: "필수 항목/형식을 다시 확인해주세요.",
+        message: message || "필수 항목과 형식을 다시 확인해주세요.",
         // details.errors 가 배열일 수 있음 (너 필터에서 그렇게 내려줌)
         fieldErrors: Array.isArray(details?.errors) ? details.errors : [],
         action: { type: "close", label: "확인" },

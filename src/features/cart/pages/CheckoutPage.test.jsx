@@ -1,0 +1,225 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import CheckoutPage from "./CheckoutPage";
+import { OrdersAPI } from "features/orders/api/orders.api";
+import { setAccessToken, clearToken } from "shared/api/tokenMemory";
+
+const mockNavigate = jest.fn();
+let mockUser;
+const mockItem = {
+  key: "2|size=M",
+  product: { id: 2, name: "상품", price: 100 },
+  qty: 2,
+  options: { optionValues: { size: " M " }, priceDelta: 20 },
+};
+let mockCart;
+const mockClear = jest.fn();
+const mockSend = jest.fn();
+
+jest.mock(
+  "axios",
+  () => ({
+    create: () => {
+      let before;
+      let failure;
+      return {
+        interceptors: {
+          request: {
+            use: (fn) => {
+              before = fn;
+            },
+          },
+          response: {
+            use: (_, reject) => {
+              failure = reject;
+            },
+          },
+        },
+        request: (config) =>
+          Promise.resolve(config).then(before).then(mockSend).catch(failure),
+      };
+    },
+  }),
+  { virtual: true },
+);
+jest.mock(
+  "react-router-dom",
+  () => ({ useLocation: () => ({}), useNavigate: () => mockNavigate }),
+  { virtual: true },
+);
+jest.mock("features/auth/context/AuthContext", () => ({
+  useAuth: () => ({ user: mockUser, ready: true }),
+}));
+jest.mock("features/cart/context/CartContext", () => ({
+  useCart: () => ({ cart: mockCart, clearCart: mockClear }),
+}));
+jest.mock("shared/api/system.api", () => ({
+  SystemAPI: { bankAccount: async () => null },
+}));
+jest.mock("features/users/api/users.api", () => ({
+  UsersAPI: { saveDefaultAddress: async () => {} },
+}));
+jest.mock("ui/components/LoginModal", () => () => <div>로그인 창</div>);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  clearToken();
+  mockUser = null;
+  mockCart = [mockItem];
+  mockSend.mockReset();
+  window.daum = {
+    Postcode: function ({ oncomplete }) {
+      this.open = () =>
+        oncomplete({
+          userSelectedType: "R",
+          roadAddress: "test",
+          zonecode: "0",
+        });
+    },
+  };
+  Element.prototype.scrollIntoView = jest.fn();
+});
+afterEach(() => {
+  clearToken();
+  delete window.daum;
+});
+
+async function fillCheckout() {
+  const rendered = render(<CheckoutPage />);
+  for (const [label, value] of [
+    ["이름", "수령인"],
+    ["휴대폰 번호", "010-0000-0000"],
+    ["상세주소", "상세"],
+    ["입금자명", "입금자"],
+  ]) {
+    fireEvent.change(screen.getByPlaceholderText(label), { target: { value } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "주소검색" }));
+  await screen.findByDisplayValue("test");
+  fireEvent.click(screen.getByLabelText(/결제 진행에 동의/));
+  return rendered;
+}
+const submit = () =>
+  fireEvent.click(
+    screen.getByRole("button", { name: "주문 생성", exact: true }),
+  );
+
+it.each([true, false])(
+  "submits only options and quantity, with membership %s",
+  async (member) => {
+    if (member) {
+      mockUser = { id: 7 };
+      setAccessToken("fixture-token");
+    }
+    mockSend.mockResolvedValue({ data: { data: { id: "fixture" } } });
+    await fillCheckout();
+    submit();
+    await waitFor(() => expect(mockClear).toHaveBeenCalledTimes(1));
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const config = mockSend.mock.calls[0][0];
+    expect(config.url).toBe("/orders");
+    expect(config.headers.Authorization).toBe(
+      member ? "Bearer fixture-token" : undefined,
+    );
+    expect(config.headers["Idempotency-Key"]).toBeTruthy();
+    expect(config.data.items).toEqual([
+      { productId: 2, qty: 2, optionValues: { size: "M" } },
+    ]);
+    expect(config.data.payment).toEqual({
+      method: "BANK_TRANSFER",
+      depositor: "입금자",
+    });
+    expect(config.data.receiver.phone).toBe("010-0000-0000");
+    expect(mockNavigate.mock.calls[0][0]).toBe(
+      member ? "/order/fixture" : "/guest-orders/fixture",
+    );
+  },
+);
+
+it("preserves fields after a 401 and cannot resubmit the member cart anonymously", async () => {
+  mockUser = { id: 7 };
+  setAccessToken("fixture-token");
+  mockSend.mockImplementation(async (config) => {
+    throw {
+      config,
+      response: { status: 401, data: { error: { code: "AUTH_REQUIRED" } } },
+    };
+  });
+  const { rerender } = await fillCheckout();
+  submit();
+  await screen.findByText("로그인이 필요합니다");
+  mockUser = null;
+  mockCart = [];
+  rerender(<CheckoutPage />);
+  expect(screen.getByDisplayValue("수령인")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "주문 생성" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "로그인", exact: true }));
+  await screen.findByText("로그인 창");
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(mockClear).not.toHaveBeenCalled();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  await expect(
+    OrdersAPI.checkout({}, { requireAccessToken: true }),
+  ).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["VARIANT_NOT_FOUND", "옵션을 다시 확인해주세요"],
+  ["OUT_OF_STOCK", "재고가 부족합니다"],
+  ["VALIDATION_ERROR", "입력값이 올바르지 않습니다"],
+])(
+  "displays checkout error %s and preserves the submitted form",
+  async (code, title) => {
+    mockSend.mockImplementation(async (config) => {
+      throw {
+        config,
+        response: {
+          status: 400,
+          data: { error: { code, message: "확인 필요" } },
+        },
+      };
+    });
+    await fillCheckout();
+    submit();
+    await screen.findByText(title);
+    expect(screen.getByDisplayValue("상세")).toBeTruthy();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockClear).not.toHaveBeenCalled();
+    if (code === "VARIANT_NOT_FOUND") {
+      fireEvent.click(screen.getByRole("button", { name: "장바구니로" }));
+      expect(mockNavigate).toHaveBeenCalledWith("/cart");
+    }
+  },
+);
+
+it("sends guest contact only in the bodies of lookup, confirmation, cancellation and return", async () => {
+  mockSend.mockResolvedValue({ data: { data: true } });
+  const phone = "01000000000";
+  await OrdersAPI.guestLookup({ orderId: "o", phone });
+  await OrdersAPI.confirm("o", { phone });
+  await OrdersAPI.cancelRequest({ orderId: "o", phone, reason: "test" });
+  await OrdersAPI.returnRequest({
+    orderId: "o",
+    phone,
+    reason: "test",
+    memo: "memo",
+  });
+  expect(
+    mockSend.mock.calls.map(([c]) => [c.method, c.url, c.params, c.data]),
+  ).toEqual([
+    ["POST", "/orders/guest/lookup", undefined, { orderId: "o", phone }],
+    ["POST", "/orders/o/confirm", undefined, { phone }],
+    [
+      "POST",
+      "/orders/o/cancel-request",
+      undefined,
+      { phone, reason: "test", memo: "" },
+    ],
+    [
+      "POST",
+      "/orders/o/return-request",
+      undefined,
+      { phone, reason: "test", memo: "memo" },
+    ],
+  ]);
+});

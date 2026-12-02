@@ -19,6 +19,9 @@ export const markLoggedOut = (v) => {
 // AccessToken 자동 첨부
 api.interceptors.request.use((config) => {
   const token = getAccessToken();
+  if (config.requireAccessToken && !token) {
+    throw Object.assign(new Error("다시 로그인해주세요."), { code: "AUTH_REQUIRED" });
+  }
   if (token) {
     config.headers = config.headers ?? {};
     config.headers.Authorization = `Bearer ${token}`;

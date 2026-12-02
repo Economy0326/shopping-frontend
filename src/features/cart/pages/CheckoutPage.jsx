@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useCart } from "features/cart/context/CartContext";
 import { useAuth } from "features/auth/context/AuthContext";
+import LoginModal from "ui/components/LoginModal";
 
 import { OrdersAPI } from "features/orders/api/orders.api";
 import { SystemAPI } from "shared/api/system.api";
@@ -25,7 +26,17 @@ export default function CheckoutPage() {
 
   // 에러 UX 표시용
   const topRef = useRef(null);
-  const [submitError, setSubmitError] = useState(null);
+  const [lastError, setSubmitError] = useState(null);
+  const [showLogin, setShowLogin] = useState(false);
+  const memberCheckout = useRef(Boolean(user));
+  const needsLogin = !user && memberCheckout.current;
+  const submitError = needsLogin ? mapCheckoutErrorToUx("AUTH_REQUIRED") : lastError;
+  useEffect(() => {
+    if (user) {
+      memberCheckout.current = true;
+      setSubmitError(previous => previous?.action?.type === "go_login" ? null : previous);
+    }
+  }, [user]);
 
   // CartPage에서 넘어온 선택결제 데이터
   // items: [{ key, productId, qty, options }], keys: [key, ...]
@@ -65,7 +76,7 @@ export default function CheckoutPage() {
   // bankAccount 정책(/system/policies/bankAccount)
   const [bankInfo, setBankInfo] = useState(null);
 
-  const isGuestCheckout = ready && !user;
+  const isGuestCheckout = ready && !user && !needsLogin;
   
   useEffect(() => {
     let alive = true;
@@ -84,6 +95,7 @@ export default function CheckoutPage() {
 
   // 결제 대상 없으면 장바구니로 리다이렉트
   useEffect(() => {
+    if (!ready || needsLogin || submitting || didNavigate.current) return;
     if (!payItems || payItems.length === 0) {
       setSubmitError({
         title: "결제 불가",
@@ -92,7 +104,7 @@ export default function CheckoutPage() {
       });
       navigate("/cart", { replace: true });
     }
-  }, [payItems, navigate]);
+  }, [payItems, navigate, ready, needsLogin, submitting]);
 
   // 결제 총액: (상품가 + 옵션추가금) × 수량
   const total = useMemo(
@@ -111,7 +123,7 @@ export default function CheckoutPage() {
     keys.every((k) => String(form[k] ?? "").trim().length > 0);
 
   const canSubmit =
-    !submitting &&
+    ready && !needsLogin && !submitting &&
     payItems.length > 0 &&
     requiredFilled("name", "phone", "zipcode", "address1", "address2", "depositor") &&
     !!agree;
@@ -230,7 +242,7 @@ export default function CheckoutPage() {
   // 실제 주문 생성 로직을 별도 함수로 분리
   const submitOrder = useCallback(async () => {
     // 중복 제출 방지
-    if (submitting) return;
+    if (submitting || !ready || needsLogin) return;
 
     // 이전 에러 초기화
     setSubmitError(null);
@@ -262,7 +274,7 @@ export default function CheckoutPage() {
 
     try {
       setSubmitting(true);
-      const res = await OrdersAPI.checkout(payload);
+      const res = await OrdersAPI.checkout(payload, { requireAccessToken: Boolean(user) });
 
       // 응답 포맷 통일 기준으로만 읽기
       const newId = res?.data?.id;
@@ -302,7 +314,9 @@ export default function CheckoutPage() {
     } catch (err) {
       const body = getApiErrorBody(err);
 
-      if (body?.code) {
+      if (err?.response?.status === 401 || err?.code === "AUTH_REQUIRED") {
+        setSubmitError(mapCheckoutErrorToUx("AUTH_REQUIRED"));
+      } else if (body?.code) {
         const ux = mapCheckoutErrorToUx(body.code, body.message, body.details);
         setSubmitError(ux);
 
@@ -322,6 +336,8 @@ export default function CheckoutPage() {
     }
   }, [
     submitting,
+    ready,
+    needsLogin,
     payItems,
     canSubmit,
     navigate,
@@ -361,6 +377,10 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (type === "go_login") {
+      setShowLogin(true);
+      return;
+    }
     if (type === "go_cart") {
       navigate("/cart");
       return;
@@ -382,6 +402,7 @@ export default function CheckoutPage() {
       <h1 className="text-2xl font-bold">주문서 작성</h1>
 
       {/* 에러 UX 표시 */}
+      {showLogin && <LoginModal setShowLoginModal={setShowLogin} />}
       {submitError && (
         <section className="border border-rose-200 bg-rose-50 rounded p-4">
           <div className="font-bold text-rose-700">{submitError.title}</div>
