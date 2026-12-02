@@ -137,6 +137,11 @@ export default function AdminOrderDetailPage() {
     setConfirmAction(null);
   };
 
+  const showMutationError = async (error) => {
+    notify.error(getApiErrorMessage(error));
+    if ([400, 409].includes(error?.response?.status)) await reload();
+  };
+
   const depositConfirm = () => {
     if (!canDepositConfirm) return;
 
@@ -150,7 +155,7 @@ export default function AdminOrderDetailPage() {
           notify.success("입금 확인 완료");
           await reload();
         } catch (e) {
-          notify.error(getApiErrorMessage(e));
+          await showMutationError(e);
         }
       },
     });
@@ -176,7 +181,7 @@ export default function AdminOrderDetailPage() {
           notify.success("발송 등록 완료");
           await reload();
         } catch (e) {
-          notify.error(getApiErrorMessage(e));
+          await showMutationError(e);
         }
       },
     });
@@ -195,7 +200,7 @@ export default function AdminOrderDetailPage() {
           notify.success("배송완료 처리 완료");
           await reload();
         } catch (e) {
-          notify.error(getApiErrorMessage(e));
+          await showMutationError(e);
         }
       },
     });
@@ -205,7 +210,9 @@ export default function AdminOrderDetailPage() {
     if (!canRefund) return;
 
     const amount = order?.amounts?.grandTotal;
-    if (!amount) return notify.error("환불 금액을 계산할 수 없습니다.");
+    if (!Number.isSafeInteger(amount) || amount < 0) {
+      return notify.error("환불 금액을 계산할 수 없습니다.");
+    }
 
     // memo 필수
     const memo = String(refundMemo ?? "").trim();
@@ -228,7 +235,7 @@ export default function AdminOrderDetailPage() {
           setRefundMemo("");
           await reload();
         } catch (e) {
-          notify.error(getApiErrorMessage(e));
+          await showMutationError(e);
         } finally {
           setRefundSaving(false);
         }
@@ -254,7 +261,7 @@ export default function AdminOrderDetailPage() {
           notify.success("반품 승인 완료");
           await reload();
         } catch (e) {
-          notify.error(getApiErrorMessage(e));
+          await showMutationError(e);
         }
       },
     });
@@ -279,7 +286,7 @@ export default function AdminOrderDetailPage() {
           notify.success("반품 거절 완료");
           await reload();
         } catch (e) {
-          notify.error(getApiErrorMessage(e));
+          await showMutationError(e);
         }
       },
     });
