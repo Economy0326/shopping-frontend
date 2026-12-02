@@ -4,7 +4,7 @@ import { getAccessToken, clearToken } from "shared/api/tokenMemory";
 import { authEvents } from "shared/api/authEvents";
 
 export const api = axiosLib.create({
-  baseURL: API_ROOT,        // ex) http://localhost:8080/api/v1
+  baseURL: API_ROOT,
   withCredentials: true,    // refresh cookie 포함
   headers: { "Content-Type": "application/json" },
 });

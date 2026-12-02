@@ -1,7 +1,7 @@
 const env = (k, fb = "") => (process.env?.[k] ?? fb);
 
 export const E = {
-  API_BASE: env("REACT_APP_API_BASE", "http://localhost:8080"),
+  API_BASE: env("REACT_APP_API_BASE", "http://localhost:8081"),
   API_PREFIX: env("REACT_APP_API_PREFIX", "/api/v1"),
 };
 
