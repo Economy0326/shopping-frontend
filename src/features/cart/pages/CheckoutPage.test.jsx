@@ -250,7 +250,7 @@ it("preserves fields after a 401 and cannot resubmit the member cart anonymously
   expect(mockClear).not.toHaveBeenCalled();
   expect(mockSend).toHaveBeenCalledTimes(1);
   await expect(
-    OrdersAPI.checkout({}, { requireAccessToken: true }),
+    OrdersAPI.checkout({}, { key: window.crypto.randomUUID(), requireAccessToken: true }),
   ).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
@@ -283,6 +283,11 @@ it.each([
     }
   },
 );
+
+it("rejects frontend checkout without an attempt key before sending the order", async () => {
+  await expect(OrdersAPI.checkout({})).rejects.toMatchObject({ code: "MISSING_CHECKOUT_KEY" });
+  expect(mockSend).not.toHaveBeenCalled();
+});
 
 it("sends guest contact only in the bodies of lookup, confirmation, cancellation and return", async () => {
   mockSend.mockResolvedValue({ data: { data: true } });

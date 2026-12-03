@@ -7,7 +7,7 @@ export const useOrders = () => useContext(OrderContext);
 export function OrderProvider({ children }) {
   const value = useMemo(
     () => ({
-      createOrder: (payload) => OrdersAPI.checkout(payload),
+      createOrder: OrdersAPI.checkout,
       listMyOrders: (params) => OrdersAPI.list(params),
       getOrder: (id) => OrdersAPI.get(id),
       confirmOrder: (id, note) => OrdersAPI.confirm(id, note),

@@ -3,7 +3,10 @@ import { ORDERS } from "shared/api/endpoints";
 import { idemHeaders } from "shared/utils/idempotency";
 
 export const OrdersAPI = {
-  checkout(payload, { key, requireAccessToken = false } = {}) {
+  async checkout(payload, { key, requireAccessToken = false } = {}) {
+    if (!key) {
+      throw Object.assign(new Error("주문 시도 키가 필요합니다."), { code: "MISSING_CHECKOUT_KEY" });
+    }
     return request(ORDERS.ROOT, {
       method: "POST",
       headers: { "Idempotency-Key": key },
