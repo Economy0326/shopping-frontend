@@ -42,3 +42,10 @@ it("retains applied order and status filters on the next page and renders an emp
     params:{ page:2, size:20, status:"APPROVED", q:"O-filter" },
   });
 });
+
+it("distinguishes a failed list request from an empty search", async () => {
+  request.mockRejectedValueOnce(new Error("offline"));
+  render(<AdminReturnsPage />);
+  expect((await screen.findByRole("alert")).textContent).toBe("오류");
+  expect(screen.queryByText("반품이 없습니다.")).toBeNull();
+});

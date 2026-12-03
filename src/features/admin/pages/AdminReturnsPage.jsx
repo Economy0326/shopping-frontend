@@ -19,6 +19,7 @@ export default function AdminReturnsPage() {
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ page: 1, size: 20, total: 0 });
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
@@ -40,6 +41,7 @@ export default function AdminReturnsPage() {
     const current = ++sequence.current;
     try {
       setLoading(true);
+      setLoadError("");
       const res = await AdminReturnsAPI.list({
         page,
         size: meta.size,
@@ -53,7 +55,7 @@ export default function AdminReturnsPage() {
     } catch (e) {
       if (current !== sequence.current) return;
       setMeta({ page: 1, size: meta.size, total: 0 });
-      notify.error(getApiErrorMessage(e, "반품 목록 로드 실패"));
+      setLoadError(getApiErrorMessage(e, "반품 목록 로드 실패"));
       setRows([]);
     } finally {
       if (current === sequence.current) setLoading(false);
@@ -140,6 +142,10 @@ export default function AdminReturnsPage() {
 
       <form className="flex flex-col md:flex-row gap-2" onSubmit={(event) => {
         event.preventDefault();
+        if (q.trim() && !/^[a-z0-9-]+$/i.test(q.trim())) {
+          notify.error("주문번호의 영문, 숫자, 하이픈만 입력해주세요.");
+          return;
+        }
         if (q.trim() === appliedQ) load(1);
         else setAppliedQ(q.trim());
       }}>
@@ -166,6 +172,7 @@ export default function AdminReturnsPage() {
         <button type="submit" className="border rounded px-3 py-2">검색</button>
       </form>
 
+      {loadError && <p role="alert">{loadError}</p>}
       {loading && <p className="text-sm text-gray-500">로딩중…</p>}
 
       <div className="overflow-x-auto">
@@ -231,7 +238,7 @@ export default function AdminReturnsPage() {
               );
             })}
 
-            {rows.length === 0 && !loading && (
+            {rows.length === 0 && !loading && !loadError && (
               <tr>
                 <td colSpan={7} className="p-6 text-center text-gray-500">
                   반품이 없습니다.
