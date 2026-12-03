@@ -53,6 +53,15 @@ it("prefers the ID cart, including a deliberately emptied cart", () => {
   expect(localStorage.getItem(legacyKey)).toBe(JSON.stringify([line(22)]));
 });
 
+it("uses the latest product and option price when adding an existing cart line again", () => {
+  localStorage.setItem("cart_guest", JSON.stringify([{
+    ...line(99), product: { id: 99, price: 300 }, options: { priceDelta: 25 }
+  }]));
+  render(provider(null));
+  fireEvent.click(screen.getByText("add"));
+  expect(JSON.parse(localStorage.getItem("cart_guest"))).toEqual([{ ...line(99), qty: 2 }]);
+});
+
 it("keeps the legacy source if migration cannot write and keeps edits with their owner in memory", () => {
   seed(legacyKey, 22);
   const original = Storage.prototype.setItem;

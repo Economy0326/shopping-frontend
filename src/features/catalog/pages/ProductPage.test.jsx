@@ -20,7 +20,7 @@ jest.mock("shared/api/system.api", () => ({
 }));
 jest.mock("../api/products.api", () => ({ ProductsAPI: { get: jest.fn() } }));
 
-it("excludes a retired pair even when both option values are available elsewhere", async () => {
+it.each([[-15, 85], [20, 120], [undefined, 100]])("excludes retired pairs and uses the selected combination adjustment %s", async (priceDelta, expectedPrice) => {
   ProductsAPI.get.mockResolvedValue({
     data: {
       id: 1,
@@ -36,7 +36,7 @@ it("excludes a retired pair even when both option values are available elsewhere
         })),
       })),
       combinations: [
-        { size: "M", color: "red", stock: 2 },
+        { size: "M", color: "red", stock: 2, priceDelta },
         { size: "L", color: "blue", stock: 1 },
       ],
     },
@@ -45,11 +45,12 @@ it("excludes a retired pair even when both option values are available elsewhere
   fireEvent.click(await screen.findByRole("radio", { name: "사이즈 M" }));
   expect(screen.getByRole("radio", { name: "색상 blue" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("radio", { name: "색상 red" }));
+  expect(screen.getByText(`PRICE ${expectedPrice} WON`)).toBeTruthy();
   fireEvent.click(
     screen.getAllByRole("button", { name: "장바구니에 담기" })[0],
   );
   expect(mockAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 1, {
     optionValues: { size: "M", color: "red" },
-    priceDelta: 0,
+    priceDelta: priceDelta ?? 0,
   });
 });

@@ -111,7 +111,6 @@ export default function ProductPage() {
 
   const rawPrice = product?.price;
   const hasPrice = typeof rawPrice === "number";
-  const formattedPrice = hasPrice ? rawPrice.toLocaleString() : null;
 
   // opitionGroups: size, color
   const optionGroups = Array.isArray(product?.optionGroups)
@@ -206,8 +205,11 @@ export default function ProductPage() {
   };
 
   const combinations = product?.combinations ?? [];
-  const selectedAvailableStock = combinations.find(v =>
-    v.size === selectedSizeValue && v.color === selectedColorValue)?.stock ?? 0;
+  const selectedCombination = combinations.find(v =>
+    v.size === selectedSizeValue && v.color === selectedColorValue);
+  const selectedAvailableStock = selectedCombination?.stock ?? 0;
+  const priceDelta = selectedCombination?.priceDelta ?? 0;
+  const formattedPrice = hasPrice ? (rawPrice + priceDelta).toLocaleString() : null;
   const isOptionAvailable = (key, value) => combinations.some(v =>
     v[key] === value && v.stock > 0 &&
     (key !== "color" || !selectedSizeValue || v.size === selectedSizeValue));
@@ -330,7 +332,7 @@ export default function ProductPage() {
       optionValues.color = selectedColorValue;
     }
 
-    addToCart(product, Math.max(1, qty), { optionValues, priceDelta: 0 });
+    addToCart(product, Math.max(1, qty), { optionValues, priceDelta });
     return true;
   };
 

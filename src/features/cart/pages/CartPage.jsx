@@ -49,10 +49,7 @@ const getOptionStock = (product, key, value) => {
 };
 
 /**
- * 현재 라인아이템의 "대략 재고 상한" 계산
- * - size/color 둘 다 있으면 min(sizeStock, colorStock)
- * - 하나만 있으면 그 stock
- * - 없으면 null(재고제한 없음으로 취급)
+ * 조합 목록을 저장하기 전의 장바구니만 옵션별 재고를 사용한다.
  */
 const getLineStockLimit = (it) => {
   const p = it?.product;
@@ -62,6 +59,12 @@ const getLineStockLimit = (it) => {
     it?.options?.optionValues && typeof it.options.optionValues === "object"
       ? it.options.optionValues
       : {};
+
+  if (Array.isArray(p.combinations)) {
+    const selected = p.combinations.find(combo =>
+      combo?.size === (ov.size ?? "") && combo?.color === (ov.color ?? ""));
+    return selected?.stock ?? 0;
+  }
 
   const hasSize = Object.prototype.hasOwnProperty.call(ov, "size");
   const hasColor = Object.prototype.hasOwnProperty.call(ov, "color");
@@ -83,7 +86,7 @@ const formatOption = (it) => {
       : {};
 
   const delta = Number(it?.options?.priceDelta) || 0;
-  const deltaLabel = delta ? ` (+${delta.toLocaleString()}원)` : "";
+  const deltaLabel = delta ? ` (${delta > 0 ? "+" : ""}${delta.toLocaleString()}원)` : "";
 
   const keys = Object.keys(ov).sort();
   if (!keys.length) return `수량(${qty}), 옵션없음${deltaLabel}`;
@@ -214,7 +217,7 @@ export default function CartPage() {
 
     const limit = getLineStockLimit(it);
     if (typeof limit === "number" && limit >= 0) {
-      if (q > limit) {
+      if (q > limit && q > currentQty) {
         setNotice({
           type: "error",
           title: "재고 수량을 초과했습니다",

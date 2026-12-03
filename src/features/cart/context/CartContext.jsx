@@ -154,7 +154,7 @@ export function CartProvider({ children, user }) {
       const found = prev.find((it) => it.key === lineKey);
       if (found) {
         return prev.map((it) =>
-          it.key === lineKey ? { ...it, qty: it.qty + safeQty } : it
+          it.key === lineKey ? { ...it, product, options: normOpt, qty: it.qty + safeQty } : it
         );
       }
       return [
