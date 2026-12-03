@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { SystemAPI } from "shared/api/system.api";
 import { getApiErrorMessage } from "shared/api/request";
 import { notify } from "shared/ui/notify";
@@ -15,7 +15,7 @@ export default function AdminFaqPage({ policyKey = "faq" }) {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       setLoading(true);
       const policy = await SystemAPI.policy(policyKey);
@@ -28,11 +28,11 @@ export default function AdminFaqPage({ policyKey = "faq" }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [policyKey, title]);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   const save = async () => {
     try {
