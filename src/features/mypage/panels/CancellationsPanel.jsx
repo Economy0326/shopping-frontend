@@ -11,17 +11,6 @@ function formatWon(n) {
   return v.toLocaleString() + "원";
 }
 
-function getCancelDate(order) {
-  return (
-    order?.canceledAt ||
-    order?.cancelledAt ||
-    order?.cancelRequestedAt ||
-    order?.updatedAt ||
-    order?.createdAt ||
-    "-"
-  );
-}
-
 function StatusBadge({ status }) {
   const map = {
     [OrderStatus.CANCELED]: "취소 완료",
@@ -70,12 +59,13 @@ function CancellationCard({ order, onPrint }) {
             )}
           </div>
 
+          <div className="text-xs text-gray-500 break-all">주문번호 {order.id}</div>
           <div className="text-sm font-semibold">
-            환불/취소금액: {formatWon(order?.amounts?.grandTotal)}
+            취소된 주문 금액: {formatWon(order?.amounts?.grandTotal)}
           </div>
 
           <div className="text-xs text-gray-500">
-            취소 일자: {getCancelDate(order)}
+            취소 일자: {order.canceledAt ? new Date(order.canceledAt).toLocaleString() : "미기록"}
           </div>
 
           <div className="mt-1">
@@ -89,7 +79,7 @@ function CancellationCard({ order, onPrint }) {
             onClick={() => onPrint?.(order)}
             className="rounded-xl px-3 py-2 text-xs md:text-sm border hover:bg-gray-50"
           >
-            증빙 인쇄
+            취소 내역 인쇄
           </button>
         </div>
       </div>
@@ -143,7 +133,7 @@ export default function CancellationsPanel() {
   const hasNext = useMemo(() => meta.page * meta.size < meta.total, [meta]);
 
   const handlePrint = (order) => {
-    printCancellation(order);
+    void printCancellation(order.id, OrdersAPI.get);
   };
 
   return (
@@ -157,7 +147,7 @@ export default function CancellationsPanel() {
           </div>
         ) : list.length === 0 ? (
           <div className="grid min-h-[60vh] place-items-center">
-            <p className="font-bold text-xl">결제 취소 내역이 없습니다.</p>
+            <p className="font-bold text-xl">주문 취소 내역이 없습니다.</p>
           </div>
         ) : (
           <div className="flex flex-col gap-4">

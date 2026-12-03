@@ -1,3 +1,4 @@
+import CancellationDetails from "features/orders/CancellationDetails";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { request, getApiErrorMessage } from "shared/api/request";
@@ -345,6 +346,7 @@ export default function AdminOrderDetailPage() {
             </button>
           </div>
         </header>
+        <CancellationDetails order={order} />
 
         {/* 주문자 */}
         <section className="border rounded-2xl p-4">

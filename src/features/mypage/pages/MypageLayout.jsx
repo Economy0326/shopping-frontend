@@ -10,7 +10,7 @@ const ProfilePanel = lazy(() => import("../panels/ProfilePanel"));
 
 const tabs = [
   { key: "orders", label: "전체 주문내역" },
-  { key: "cancellations", label: "결제 취소 내역" },
+  { key: "cancellations", label: "주문 취소 내역" },
   { key: "returns", label: "반품 내역" },
   { key: "profile", label: "내 정보 수정" },
 ];
@@ -93,7 +93,7 @@ export default function MyPageLayout() {
                     : "text-white/80 hover:text-black"
                 }`}
               >
-                결제 취소 내역
+                주문 취소 내역
               </button>
               <button
                 type="button"

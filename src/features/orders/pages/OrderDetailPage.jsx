@@ -1,3 +1,4 @@
+import CancellationDetails from "features/orders/CancellationDetails";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { OrdersAPI } from "features/orders/api/orders.api";
@@ -91,7 +92,6 @@ export default function OrderDetailPage() {
   const showBankInfo = isBankInfoVisible(status);
 
   const submitCancel = async () => {
-    if (!cancelForm.reason.trim()) return notify.error("취소 사유를 입력해주세요.");
     try {
       setCancelSaving(true);
       await OrdersAPI.cancelRequest({
@@ -191,6 +191,7 @@ export default function OrderDetailPage() {
       </section>
 
       {/* 입금 안내 */}
+      <CancellationDetails order={order} />
       {showBankInfo && (
         <section className="border rounded-2xl p-4">
           <h2 className="font-bold mb-2">입금 안내</h2>
@@ -289,13 +290,15 @@ export default function OrderDetailPage() {
       >
         <input
           className="w-full border p-2 mb-2 rounded"
-          placeholder="사유"
+          placeholder="취소 사유(선택)"
+          maxLength={200}
           value={cancelForm.reason}
           onChange={(e) => setCancelForm((f) => ({ ...f, reason: e.target.value }))}
         />
         <textarea
           className="w-full border p-2 mb-3 rounded"
           placeholder="메모(선택)"
+          maxLength={1000}
           value={cancelForm.memo}
           onChange={(e) => setCancelForm((f) => ({ ...f, memo: e.target.value }))}
         />
