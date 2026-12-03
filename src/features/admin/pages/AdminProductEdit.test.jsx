@@ -45,6 +45,7 @@ const save = () =>
 it("sends metadata without options or inventory and returns to the refreshed list", async () => {
   render(<AdminProductEdit />);
   await screen.findByDisplayValue("fixture");
+  expect(screen.getByLabelText("파일 선택").accept).toBe("image/jpeg,image/png,image/webp,image/gif");
   expect(screen.getAllByLabelText("조합 재고").map((el) => el.value)).toEqual([
     "3",
     "9",
@@ -83,6 +84,7 @@ it("sends only explicit changes and shows conflicts without retrying", async () 
 it("registers a new combination with its own starting stock", async () => {
   AdminProductsAPI.create.mockResolvedValue({ data: { id: 12 } });
   render(<AdminProductNew />);
+  expect(screen.getByLabelText("파일 선택").accept).toBe("image/jpeg,image/png,image/webp,image/gif");
   fireEvent.change(screen.getByLabelText("상품명"), {
     target: { value: "fixture" },
   });

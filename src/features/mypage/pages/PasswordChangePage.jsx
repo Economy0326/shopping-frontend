@@ -79,6 +79,8 @@ function PasswordChangeForm() {
             <input
               type="password"
               name="next"
+              minLength={8}
+              placeholder="8자 이상"
               value={form.next}
               onChange={onChange}
               className="w-full rounded p-3 mt-1 border-2 border-gray-300"

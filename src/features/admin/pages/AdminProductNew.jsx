@@ -227,7 +227,7 @@ export default function AdminProductNew() {
               <input
                 type="file"
                 multiple
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 className="hidden"
                 onChange={(e) => onUpload(Array.from(e.target.files || []))}
               />
