@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { OrdersAPI } from "features/orders/api/orders.api";
+import { getGuestPhone } from "features/orders/guestOrderPhone";
 import { request, getApiErrorMessage } from "shared/api/request";
 import { SYSTEM } from "shared/api/endpoints";
 import { statusLabel, statusColor } from "shared/utils/orderStatusView";
@@ -61,7 +62,7 @@ export default function GuestOrderDetailPage() {
   const [returnSaving, setReturnSaving] = useState(false);
 
   const load = async () => {
-    const savedPhone = sessionStorage.getItem(`guestOrderPhone:${id}`);
+    const savedPhone = getGuestPhone(id);
 
     if (!savedPhone) {
       notify.error("비회원 주문조회 후 접근해주세요.");

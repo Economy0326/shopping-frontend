@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCart } from "features/cart/context/CartContext";
+import { useAuth } from "features/auth/context/AuthContext";
+import { attemptSlot } from "features/cart/checkoutAttempt";
 import { useBottomBarOffset } from "ui/hooks/useBottomBarOffset";
 
 // 안전 파싱
@@ -42,7 +44,7 @@ const getOptionStock = (product, key, value) => {
   const groups = Array.isArray(product?.optionGroups) ? product.optionGroups : [];
   const g = groups.find((x) => x?.key === key);
   if (!g) return null;
-  const opt = (g.options || []).find((o) => String(o?.value) === String(value));
+  const opt = Array.isArray(g.options) && g.options.find((o) => String(o?.value) === String(value));
   return opt?.stock ?? null;
 };
 
@@ -103,6 +105,7 @@ const stepQty =
 
 export default function CartPage() {
   const { cart, removeFromCart, changeQty } = useCart();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const bottomOffset = useBottomBarOffset();
@@ -282,13 +285,8 @@ export default function CartPage() {
     // 정상 → checkout 이동
     navigate("/checkout", {
       state: {
+        checkoutSlot: attemptSlot(user),
         selectedKeys: selectedItems.map((it) => it.key),
-        selectedItems: selectedItems.map((it) => ({
-          key: it.key,
-          productId: it?.product?.id,
-          qty: it?.qty,
-          options: it?.options,
-        })),
       },
     });
   };

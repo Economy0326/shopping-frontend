@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useCart } from "features/cart/context/CartContext";
 import { useAuth } from "features/auth/context/AuthContext";
-import LoginModal from "ui/components/LoginModal";
 
 import { attemptSlot, beginAttempt, finishAttempt } from "features/cart/checkoutAttempt";
 import { OrdersAPI } from "features/orders/api/orders.api";
+import { rememberGuestPhone } from "features/orders/guestOrderPhone";
 import { SystemAPI } from "shared/api/system.api";
+import { getAuthVersion } from "shared/api/tokenMemory";
 import {
   getApiErrorMessage,
   getApiErrorBody,
@@ -26,39 +27,37 @@ export default function CheckoutPage() {
 
   const bottomOffset = useBottomBarOffset();
 
-  const { cart, clearCart, removeItems, confirmPrices, makeLineKey } = useCart();
-  const { user, ready } = useAuth();
+  const { cart, cartReady, clearCart, removeItems, confirmPrices, makeLineKey } = useCart();
+  const { user, ready, setAuthRequired } = useAuth();
 
   // 에러 UX 표시용
   const topRef = useRef(null);
   const [lastError, setSubmitError] = useState(null);
-  const [showLogin, setShowLogin] = useState(false);
-  const memberCheckout = useRef(Boolean(user));
-  const needsLogin = !user && memberCheckout.current;
+  const slot = attemptSlot(user);
+  const authVersion = getAuthVersion();
+  const [checkoutSlot] = useState(() => location.state?.checkoutSlot || slot);
+  const needsLogin = !user && checkoutSlot !== slot;
+  const changedAccount = Boolean(user) && checkoutSlot !== slot;
   const submitError = needsLogin ? mapCheckoutErrorToUx("AUTH_REQUIRED") : lastError;
   useEffect(() => {
     if (user) {
-      memberCheckout.current = true;
       setSubmitError(previous => previous?.action?.type === "go_login" ? null : previous);
     }
   }, [user]);
 
-  // CartPage에서 넘어온 선택결제 데이터
-  // items: [{ key, productId, qty, options }], keys: [key, ...]
   const selectedItemsFromState = location.state?.selectedItems || null;
   const selectedKeysFromState = location.state?.selectedKeys || null;
+  const selectedKeys = useMemo(() => {
+    if (Array.isArray(selectedKeysFromState)) return selectedKeysFromState;
+    return Array.isArray(selectedItemsFromState) ? selectedItemsFromState.map(item => item?.key) : null;
+  }, [selectedKeysFromState, selectedItemsFromState]);
 
   // 결제 대상: 선택결제면 selectedItems, 아니면 cart 전체
   const payItems = useMemo(() => {
-    if (Array.isArray(selectedItemsFromState) && selectedItemsFromState.length) {
-      const map = new Map(cart.map((it) => [it.key, it]));
-      return selectedItemsFromState.map((s) => map.get(s.key)).filter(Boolean);
-    }
+    if (!cartReady || needsLogin || changedAccount) return [];
+    if (selectedKeys) return cart.filter(item => selectedKeys.includes(item.key));
     return cart;
-  }, [selectedItemsFromState, cart]);
-
-  const isSelectedCheckout =
-    Array.isArray(selectedKeysFromState) && selectedKeysFromState.length > 0;
+  }, [selectedKeys, cart, cartReady, needsLogin, changedAccount]);
 
   const [form, setForm] = useState({
     name: "",
@@ -78,11 +77,13 @@ export default function CheckoutPage() {
   // 언마운트/중복 네비게이션 방지
   const didNavigate = useRef(false);
   const busy = useRef(false);
-  const slot = attemptSlot(user);
-  const activeSlot = useRef(slot);
-  activeSlot.current = slot;
-  useEffect(() => () => { activeSlot.current = null; }, []);
-  useEffect(() => { activeSlot.current = slot; }, [slot]);
+  const activeSession = useRef(null);
+  useLayoutEffect(() => {
+    activeSession.current = {};
+    busy.current = false;
+    setSubmitting(false);
+    return () => { activeSession.current = null; };
+  }, [slot]);
 
   // bankAccount 정책(/system/policies/bankAccount)
   const [bankInfo, setBankInfo] = useState(null);
@@ -106,7 +107,7 @@ export default function CheckoutPage() {
 
   // 결제 대상 없으면 장바구니로 리다이렉트
   useEffect(() => {
-    if (!ready || needsLogin || submitting || didNavigate.current) return;
+    if (!ready || !cartReady || needsLogin || submitting || didNavigate.current) return;
     if (!payItems || payItems.length === 0) {
       setSubmitError({
         title: "결제 불가",
@@ -115,7 +116,7 @@ export default function CheckoutPage() {
       });
       navigate("/cart", { replace: true });
     }
-  }, [payItems, navigate, ready, needsLogin, submitting]);
+  }, [payItems, navigate, ready, cartReady, needsLogin, submitting]);
 
   // 결제 총액: (상품가 + 옵션추가금) × 수량
   const total = useMemo(
@@ -131,7 +132,7 @@ export default function CheckoutPage() {
   const basket = JSON.stringify(payItems.map(it => [it.key, it.qty, it.product.price, it.options?.priceDelta]));
   const priceReview = lastError?.action?.type === "confirm_prices" && lastError.action.slot === slot && lastError.action.basket === basket;
   const canSubmit =
-    ready && !needsLogin && !submitting && !priceReview &&
+    ready && cartReady && !needsLogin && !changedAccount && !submitting && !priceReview &&
     payItems.length > 0 &&
     requiredFilled("name", "phone", "zipcode", "address1", "address2", "depositor") &&
     !!agree;
@@ -251,7 +252,8 @@ export default function CheckoutPage() {
   // 실제 주문 생성 로직을 별도 함수로 분리
   const submitOrder = useCallback(async () => {
     // 중복 제출 방지
-    if (busy.current || didNavigate.current || submitting || !ready || needsLogin) return;
+    if (busy.current || didNavigate.current || submitting || !ready || !cartReady || needsLogin || changedAccount ||
+      authVersion !== getAuthVersion()) return;
 
     // 이전 에러 초기화
     setSubmitError(null);
@@ -280,15 +282,17 @@ export default function CheckoutPage() {
     }
 
     const payload = buildCheckoutPayload();
+    const session = activeSession.current;
+    const isCurrentSession = () => activeSession.current === session && authVersion === getAuthVersion();
 
     let attempt;
     busy.current = true;
     try {
       setSubmitting(true);
-      attempt = await beginAttempt(slot, payload);
-      if (activeSlot.current !== slot) return;
+      attempt = await beginAttempt(slot, payload, isCurrentSession);
+      if (!attempt || !isCurrentSession()) return;
       const res = await OrdersAPI.checkout(payload, { key: attempt.key, requireAccessToken: Boolean(user) });
-      if (activeSlot.current !== slot) return;
+      if (!isCurrentSession()) return;
 
       // 응답 포맷 통일 기준으로만 읽기
       const newId = res?.data?.id;
@@ -298,13 +302,11 @@ export default function CheckoutPage() {
 
       // 기본 배송지 저장은 best-effort로 수행
       await saveDefaultAddressIfNeeded();
-      if (activeSlot.current !== slot) return;
+      if (!isCurrentSession()) return;
 
       // 결제 성공 후 장바구니 정리
-      if (isSelectedCheckout) {
-        if (Array.isArray(selectedKeysFromState) && selectedKeysFromState.length) {
-          removeItems(selectedKeysFromState);
-        }
+      if (selectedKeys) {
+        removeItems(payItems.map(item => item.key));
       } else {
         clearCart();
       }
@@ -314,7 +316,7 @@ export default function CheckoutPage() {
         didNavigate.current = true;
 
         if (!user) {
-          sessionStorage.setItem(`guestOrderPhone:${newId}`, form.phone);
+          rememberGuestPhone(newId, form.phone);
           navigate(`/guest-orders/${newId}`, {
             state: { justCreated: true },
             replace: true,
@@ -328,13 +330,13 @@ export default function CheckoutPage() {
       }
       finishAttempt(slot, attempt.key);
     } catch (err) {
-      if (activeSlot.current !== slot) return;
+      if (activeSession.current !== session) return;
       const body = getApiErrorBody(err);
       if (err?.code === "UNRESOLVED_CHECKOUT" || body?.code === "IDEMPOTENCY_CONFLICT") {
         setSubmitError({
           title: "이전 주문 확인 필요",
           message: "이전 주문의 결과를 먼저 확인하세요. 같은 내용은 그대로 다시 제출할 수 있습니다. 별도 주문이 필요할 때만 새 주문을 시작하세요.",
-          action: { type: "new_attempt", label: "이전 주문을 확인했습니다. 새 주문 시작", slot, key: err.previousKey || attempt?.key },
+          action: { type: "new_attempt", label: "이전 주문을 확인했습니다. 새 주문 시작", slot, key: attempt?.key, previousRecord: err.previousRecord },
         });
         return;
       }
@@ -378,23 +380,27 @@ export default function CheckoutPage() {
       }
       didNavigate.current = false;
     } finally {
-      busy.current = false;
-      setSubmitting(false);
+      if (activeSession.current === session) {
+        busy.current = false;
+        setSubmitting(false);
+      }
     }
   }, [
     slot,
+    authVersion,
     basket,
     makeLineKey,
     submitting,
     ready,
+    cartReady,
+    changedAccount,
     needsLogin,
     payItems,
     canSubmit,
     navigate,
     buildCheckoutPayload,
     saveDefaultAddressIfNeeded,
-    isSelectedCheckout,
-    selectedKeysFromState,
+    selectedKeys,
     removeItems,
     clearCart,
     user,
@@ -418,8 +424,11 @@ export default function CheckoutPage() {
       return;
     }
     if (type === "new_attempt" && submitError.action.slot === slot) {
-      finishAttempt(slot, submitError.action.key);
-      setSubmitError(null);
+      const removed = finishAttempt(slot, submitError.action.key, submitError.action.previousRecord);
+      setSubmitError(removed ? null : {
+        title: "주문 시도 저장 실패",
+        message: "이전 주문 시도를 지우지 못했습니다. 탭 저장소 설정과 주문 내역을 확인해주세요.",
+      });
       return;
     }
     if (type === "retry") {
@@ -438,7 +447,7 @@ export default function CheckoutPage() {
     }
 
     if (type === "go_login") {
-      setShowLogin(true);
+      setAuthRequired(true);
       return;
     }
     if (type === "go_cart") {
@@ -449,7 +458,9 @@ export default function CheckoutPage() {
     if (type === "close") {
       setSubmitError(null);
     }
-  }, [slot, priceReview, confirmPrices, submitError, submitOrder, navigate, openPostcode]);
+  }, [slot, priceReview, confirmPrices, submitError, submitOrder, navigate, openPostcode, setAuthRequired]);
+
+  if (changedAccount) return null;
 
   return (
     <main
@@ -462,7 +473,6 @@ export default function CheckoutPage() {
       <h1 className="text-2xl font-bold">주문서 작성</h1>
 
       {/* 에러 UX 표시 */}
-      {showLogin && <LoginModal setShowLoginModal={setShowLogin} />}
       {submitError && (
         <section className="border border-rose-200 bg-rose-50 rounded p-4">
           <div className="font-bold text-rose-700">{submitError.title}</div>

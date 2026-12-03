@@ -1,9 +1,12 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import CheckoutPage from "./CheckoutPage";
 import { OrdersAPI } from "features/orders/api/orders.api";
 import { setAccessToken, clearToken } from "shared/api/tokenMemory";
+import { getGuestPhone } from "features/orders/guestOrderPhone";
 
 const mockNavigate = jest.fn();
+const mockRequestLogin = jest.fn();
+let mockLocation;
 let mockUser;
 const mockItem = {
   key: "2|size=M",
@@ -43,15 +46,15 @@ jest.mock(
 );
 jest.mock(
   "react-router-dom",
-  () => ({ useLocation: () => ({}), useNavigate: () => mockNavigate }),
+  () => ({ useLocation: () => mockLocation, useNavigate: () => mockNavigate }),
   { virtual: true },
 );
 jest.mock("features/auth/context/AuthContext", () => ({
-  useAuth: () => ({ user: mockUser, ready: true }),
+  useAuth: () => ({ user: mockUser, ready: true, setAuthRequired: mockRequestLogin }),
 }));
 jest.mock("features/cart/context/CartContext", () => ({
-  useCart: () => ({
-    cart: mockCart, clearCart: mockClear,
+  useCart: () => jest.requireActual("features/cart/context/CartContext").useCart() || ({
+    cart: mockCart, cartReady: true, clearCart: mockClear,
     makeLineKey: (id, options) => id + "|size=" + options.optionValues.size,
     confirmPrices: ([line]) => {
       mockCart = mockCart.map(item => ({ ...item, product: { ...item.product, price: line.basePrice },
@@ -65,11 +68,14 @@ jest.mock("shared/api/system.api", () => ({
 jest.mock("features/users/api/users.api", () => ({
   UsersAPI: { saveDefaultAddress: async () => {} },
 }));
-jest.mock("ui/components/LoginModal", () => () => <div>로그인 창</div>);
+const { CartProvider } = jest.requireActual("features/cart/context/CartContext");
+const cartCheckout = () => <CartProvider user={mockUser}><CheckoutPage /></CartProvider>;
 
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
+  mockLocation = {};
   Object.defineProperty(window, "crypto", { configurable: true, value: require("crypto").webcrypto });
   global.TextEncoder = require("util").TextEncoder;
   clearToken();
@@ -89,12 +95,13 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = jest.fn();
 });
 afterEach(() => {
+  jest.restoreAllMocks();
   clearToken();
   delete window.daum;
 });
 
-async function fillCheckout() {
-  const rendered = render(<CheckoutPage />);
+async function fillCheckout(ui = <CheckoutPage />) {
+  const rendered = render(ui);
   for (const [label, value] of [
     ["이름", "수령인"],
     ["휴대폰 번호", "010-0000-0000"],
@@ -245,7 +252,7 @@ it("preserves fields after a 401 and cannot resubmit the member cart anonymously
   expect(screen.getByDisplayValue("수령인")).toBeTruthy();
   expect(screen.getByRole("button", { name: "주문 생성" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "로그인", exact: true }));
-  await screen.findByText("로그인 창");
+  expect(mockRequestLogin).toHaveBeenCalledWith(true);
   expect(mockNavigate).not.toHaveBeenCalled();
   expect(mockClear).not.toHaveBeenCalled();
   expect(mockSend).toHaveBeenCalledTimes(1);
@@ -287,6 +294,149 @@ it.each([
 it("rejects frontend checkout without an attempt key before sending the order", async () => {
   await expect(OrdersAPI.checkout({})).rejects.toMatchObject({ code: "MISSING_CHECKOUT_KEY" });
   expect(mockSend).not.toHaveBeenCalled();
+});
+
+const memberKey = "shopping.cart.member.7";
+const otherItem = { key: "3", product: { id: 3, name: "다른 상품", price: 50 }, qty: 1, options: {} };
+const storeCart = (key, lines) => localStorage.setItem(key, JSON.stringify(lines));
+const storedKeys = key => JSON.parse(localStorage.getItem(key)).map(item => item.key);
+const memberLogin = id => {
+  mockUser = { id };
+  setAccessToken("fixture-token-" + id);
+};
+
+it("restores a selected checkout, resumes the same member attempt after expiration, and removes only purchased lines", async () => {
+  memberLogin(7);
+  mockLocation = { state: { selectedKeys: [mockItem.key], checkoutSlot: "shopping.checkout.member.7" } };
+  storeCart(memberKey, [mockItem, otherItem]);
+  storeCart("cart_guest", [otherItem]);
+  mockSend.mockRejectedValueOnce(new Error("reply lost"))
+    .mockResolvedValueOnce({ data: { data: { id: "recovered" } } });
+  const page = await fillCheckout(cartCheckout());
+  expect(mockNavigate).not.toHaveBeenCalled();
+  submit();
+  await screen.findByText("주문 결과를 확인하지 못했습니다");
+  mockUser = null;
+  clearToken();
+  page.rerender(cartCheckout());
+  expect(screen.getByDisplayValue("상세")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "주문 생성" }).disabled).toBe(true);
+  expect(screen.queryByText(/다른 상품 ×/)).toBeNull();
+  memberLogin(7);
+  page.rerender(cartCheckout());
+  expect(screen.getByDisplayValue("수령인")).toBeTruthy();
+  submit();
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
+  const [first, retry] = mockSend.mock.calls.map(([config]) => config);
+  expect(first.headers["Idempotency-Key"]).toBe(retry.headers["Idempotency-Key"]);
+  expect(retry.data).toEqual(first.data);
+  expect(storedKeys(memberKey)).toEqual(["3"]);
+  expect(storedKeys("cart_guest")).toEqual(["3"]);
+  expect(sessionStorage.getItem("shopping.checkout.member.7")).toBeNull();
+});
+
+it("leaves both carts and the first attempt intact when another account opens during a pending order", async () => {
+  memberLogin(7);
+  const secondKey = "shopping.cart.member.8";
+  storeCart(memberKey, [mockItem]);
+  storeCart(secondKey, [mockItem, otherItem]);
+  let resolveOrder;
+  mockSend.mockImplementationOnce(() => new Promise(resolve => { resolveOrder = resolve; }));
+  const page = await fillCheckout(cartCheckout());
+  submit();
+  await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+  memberLogin(8);
+  page.rerender(cartCheckout());
+  expect(screen.queryByDisplayValue("수령인")).toBeNull();
+  expect(mockNavigate).toHaveBeenCalledWith("/cart", { replace: true });
+  await act(async () => resolveOrder({ data: { data: { id: "stale" } } }));
+  expect(mockNavigate).toHaveBeenCalledTimes(1);
+  expect(storedKeys(memberKey)).toEqual([mockItem.key]);
+  expect(storedKeys(secondKey)).toEqual([mockItem.key, "3"]);
+  expect(sessionStorage.getItem("shopping.checkout.member.7")).toBeTruthy();
+});
+
+it.each(["getItem", "setItem"])("does not submit without a durable attempt when %s is denied", async method => {
+  await fillCheckout();
+  jest.spyOn(Storage.prototype, method).mockImplementation(() => { throw new Error("denied"); });
+  submit();
+  await screen.findByText("주문 시도 저장 실패");
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockClear).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("수령인")).toBeTruthy();
+});
+
+it("ignores the old completion after the same account signs back in and retries", async () => {
+  memberLogin(7);
+  storeCart(memberKey, [mockItem]);
+  let finishOld;
+  let finishRetry;
+  mockSend.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { finishRetry = resolve; }));
+  const page = await fillCheckout(cartCheckout());
+  submit();
+  await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+  clearToken();
+  mockUser = null;
+  page.rerender(cartCheckout());
+  memberLogin(7);
+  page.rerender(cartCheckout());
+  submit();
+  await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(2));
+  const keys = mockSend.mock.calls.map(([config]) => config.headers["Idempotency-Key"]);
+  expect(keys[0]).toBe(keys[1]);
+  await act(async () => finishOld({ data: { data: { id: "old" } } }));
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(storedKeys(memberKey)).toEqual([mockItem.key]);
+  expect(screen.getByRole("button", { name: "주문 생성 중…" }).disabled).toBe(true);
+  await act(async () => finishRetry({ data: { data: { id: "recovered" } } }));
+  expect(mockNavigate).toHaveBeenCalledWith("/order/recovered", { state: { justCreated: true }, replace: true });
+  expect(storedKeys(memberKey)).toEqual([]);
+});
+
+it("does not send an old cart with credentials replaced during asynchronous fingerprinting", async () => {
+  memberLogin(7);
+  const subtle = window.crypto.subtle;
+  let finishDigest;
+  jest.spyOn(subtle, "digest").mockImplementationOnce(() => new Promise(resolve => { finishDigest = resolve; }));
+  await fillCheckout();
+  submit();
+  await waitFor(() => expect(finishDigest).toBeDefined());
+  setAccessToken("fixture-token-for-other-member");
+  await act(async () => finishDigest(new Uint8Array(32).buffer));
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockClear).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("shopping.checkout.member.7")).toBeNull();
+});
+
+it.each(["{", "{}", "null"])("requires explicit confirmation to replace a damaged attempt (%s)", async raw => {
+  sessionStorage.setItem("shopping.checkout.guest", raw);
+  mockSend.mockResolvedValue({ data: { data: { id: "new" } } });
+  await fillCheckout();
+  submit();
+  await screen.findByText("이전 주문 확인 필요");
+  expect(sessionStorage.getItem("shopping.checkout.guest")).toBe(raw);
+  expect(mockSend).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "이전 주문을 확인했습니다. 새 주문 시작" }));
+  expect(mockSend).not.toHaveBeenCalled();
+  submit();
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
+});
+
+it("completes a confirmed guest order when storage becomes unavailable after the request", async () => {
+  mockSend.mockImplementationOnce(() => {
+    for (const method of ["getItem", "setItem", "removeItem"]) {
+      jest.spyOn(Storage.prototype, method).mockImplementation(() => { throw new Error("denied"); });
+    }
+    return { data: { data: { id: "guest-confirmed" } } };
+  });
+  await fillCheckout();
+  submit();
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/guest-orders/guest-confirmed",
+    { state: { justCreated: true }, replace: true }));
+  expect(mockClear).toHaveBeenCalledTimes(1);
+  expect(getGuestPhone("guest-confirmed")).toBe("010-0000-0000");
+  expect(getGuestPhone("different-order")).toBeNull();
 });
 
 it("sends guest contact only in the bodies of lookup, confirmation, cancellation and return", async () => {

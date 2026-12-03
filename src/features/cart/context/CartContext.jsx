@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useCallback,
 } from "react";
@@ -10,16 +11,42 @@ import {
 const CartContext = createContext(null);
 export const useCart = () => useContext(CartContext);
 
-function load(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key) || "[]");
-  } catch {
-    return [];
-  }
+const emptyCart = [];
+
+function isCartLine(line) {
+  const product = line?.product;
+  if (!["string", "number"].includes(typeof product?.id) || !Number.isSafeInteger(line.qty) || line.qty < 1) return false;
+  if ([product.name, product.title].some(label => label != null && typeof label !== "string")) return false;
+  if ([product.price, line.options?.priceDelta].some(value =>
+    value != null && (!["number", "string"].includes(typeof value) || !Number.isFinite(Number(value))))) return false;
+  const values = line.options?.optionValues;
+  if (values != null && (typeof values !== "object" || Array.isArray(values) ||
+    Object.values(values).some(value => typeof value !== "string"))) return false;
+  return line.key === makeLineKey(product.id, line.options || {});
 }
 
-function save(key, value) {
-  localStorage.setItem(key, JSON.stringify(value));
+function restoreCart(owner, legacyKey) {
+  const snapshot = { owner, cart: emptyCart, dirty: false };
+  if (!owner) return snapshot;
+  let raw;
+  try {
+    raw = localStorage.getItem(owner);
+    if (raw === null && legacyKey) {
+      raw = localStorage.getItem(legacyKey);
+      if (raw !== null) snapshot.legacy = { key: legacyKey, raw };
+    }
+  } catch {
+    return { ...snapshot, unreadable: true };
+  }
+  if (raw === null) return snapshot;
+  try {
+    const lines = JSON.parse(raw);
+    if (!Array.isArray(lines)) return { ...snapshot, legacy: null };
+    const cart = lines.filter(isCartLine);
+    return { ...snapshot, cart, legacy: cart.length === lines.length ? snapshot.legacy : null };
+  } catch {
+    return { ...snapshot, legacy: null };
+  }
 }
 
 /**
@@ -70,17 +97,44 @@ function makeLineKey(productId, options = {}) {
 const getUnitPrice = (it) =>
   (Number(it?.product?.price) || 0) + (Number(it?.options?.priceDelta) || 0);
 
-export function CartProvider({ children, username }) {
-  const storageKey = username ? `cart_${username}` : "cart_guest";
-  const [cart, setCart] = useState([]);
+export function CartProvider({ children, user }) {
+  const owner = !user ? "cart_guest" : user.id != null ? `shopping.cart.member.${user.id}` : null;
+  const legacyKey = typeof user?.email === "string" && user.email.includes("@") ? `cart_${user.email}` : null;
+  const unsaved = useRef(new Map());
+  const [snapshot, setSnapshot] = useState(null);
+  const cartReady = owner !== null && snapshot?.owner === owner;
+  const cart = cartReady ? snapshot.cart : emptyCart;
 
   useEffect(() => {
-    setCart(load(storageKey));
-  }, [storageKey]);
+    setSnapshot(previous => previous?.owner === owner ? previous :
+      unsaved.current.get(owner) || restoreCart(owner, legacyKey));
+  }, [owner, legacyKey]);
 
   useEffect(() => {
-    save(storageKey, cart);
-  }, [storageKey, cart]);
+    if (!cartReady || (!snapshot.dirty && !snapshot.legacy)) return;
+    try {
+      // 읽기 실패 시 기존 값을 덮어쓰지 않는다.
+      if (snapshot.unreadable) {
+        unsaved.current.set(owner, snapshot);
+        return;
+      }
+      localStorage.setItem(owner, JSON.stringify(snapshot.cart));
+      unsaved.current.delete(owner);
+      if (snapshot.legacy && localStorage.getItem(snapshot.legacy.key) === snapshot.legacy.raw) {
+        localStorage.removeItem(snapshot.legacy.key);
+      }
+    } catch {
+      unsaved.current.set(owner, snapshot);
+    }
+  }, [cartReady, owner, snapshot]);
+
+  const setCart = useCallback(update => {
+    setSnapshot(previous => {
+      if (!owner || previous?.owner !== owner) return previous;
+      const cart = typeof update === "function" ? update(previous.cart) : update;
+      return { ...previous, cart, dirty: true };
+    });
+  }, [owner]);
 
   /**
    * 상품 담기
@@ -108,18 +162,18 @@ export function CartProvider({ children, username }) {
         { key: lineKey, product, qty: safeQty, options: normOpt },
       ];
     });
-  }, []);
+  }, [setCart]);
 
   // 라인 삭제(단일): lineKey로 해당 라인 제거
   const removeFromCart = useCallback((lineKey) => {
     setCart((prev) => prev.filter((it) => it.key !== lineKey));
-  }, []);
+  }, [setCart]);
 
   // 여러 라인 삭제(선택결제 완료 후 선택 항목만 제거)
   const removeItems = useCallback((keys = []) => {
     const set = new Set(keys.map(String));
     setCart((prev) => prev.filter((it) => !set.has(String(it.key))));
-  }, []);
+  }, [setCart]);
 
   // 수량 변경(최소 1)
   const changeQty = useCallback((lineKey, qty) => {
@@ -128,7 +182,7 @@ export function CartProvider({ children, username }) {
     setCart((prev) =>
       prev.map((it) => (it.key === lineKey ? { ...it, qty: safe } : it))
     );
-  }, []);
+  }, [setCart]);
 
   const confirmPrices = useCallback((lines) => {
     const prices = new Map(lines.map(line => [makeLineKey(line.productId, { optionValues: line.optionValues }), line]));
@@ -138,10 +192,10 @@ export function CartProvider({ children, username }) {
       return { ...item, product: { ...item.product, price: latest.basePrice },
         options: { ...item.options, priceDelta: latest.priceDelta } };
     }));
-  }, []);
+  }, [setCart]);
 
   // 장바구니 비우기(전체결제 완료 후)
-  const clearCart = useCallback(() => setCart([]), []);
+  const clearCart = useCallback(() => setCart([]), [setCart]);
 
   const total = useMemo(
     // 장바구니 총액: (상품가 + 옵션추가금) × 수량
@@ -157,6 +211,7 @@ export function CartProvider({ children, username }) {
   const value = useMemo(
     () => ({
       cart,
+      cartReady,
       addToCart,
       removeFromCart,
       removeItems,
@@ -167,7 +222,7 @@ export function CartProvider({ children, username }) {
       count,
       makeLineKey,
     }),
-    [cart, addToCart, removeFromCart, removeItems, changeQty, confirmPrices, clearCart, total, count]
+    [cart, cartReady, addToCart, removeFromCart, removeItems, changeQty, confirmPrices, clearCart, total, count]
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
