@@ -130,6 +130,16 @@ export function CartProvider({ children, username }) {
     );
   }, []);
 
+  const confirmPrices = useCallback((lines) => {
+    const prices = new Map(lines.map(line => [makeLineKey(line.productId, { optionValues: line.optionValues }), line]));
+    setCart(items => items.map(item => {
+      const latest = prices.get(item.key);
+      if (!latest) return item;
+      return { ...item, product: { ...item.product, price: latest.basePrice },
+        options: { ...item.options, priceDelta: latest.priceDelta } };
+    }));
+  }, []);
+
   // 장바구니 비우기(전체결제 완료 후)
   const clearCart = useCallback(() => setCart([]), []);
 
@@ -151,12 +161,13 @@ export function CartProvider({ children, username }) {
       removeFromCart,
       removeItems,
       changeQty,
+      confirmPrices,
       clearCart,
       total,
       count,
       makeLineKey,
     }),
-    [cart, addToCart, removeFromCart, removeItems, changeQty, clearCart, total, count]
+    [cart, addToCart, removeFromCart, removeItems, changeQty, confirmPrices, clearCart, total, count]
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

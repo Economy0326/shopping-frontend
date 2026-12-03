@@ -16,13 +16,17 @@ import { notify } from "shared/ui/notify"; // 기본 배송지 저장 실패 알
 import { UsersAPI } from "features/users/api/users.api";
 import { useBottomBarOffset } from "ui/hooks/useBottomBarOffset";
 
+function displayedUnitPrice(item) {
+  return (Number(item.product?.price) || 0) + (Number(item.options?.priceDelta) || 0);
+}
+
 export default function CheckoutPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
   const bottomOffset = useBottomBarOffset();
 
-  const { cart, clearCart, removeItems } = useCart();
+  const { cart, clearCart, removeItems, confirmPrices, makeLineKey } = useCart();
   const { user, ready } = useAuth();
 
   // 에러 UX 표시용
@@ -116,12 +120,7 @@ export default function CheckoutPage() {
   // 결제 총액: (상품가 + 옵션추가금) × 수량
   const total = useMemo(
     () =>
-      payItems.reduce((sum, it) => {
-        const unit =
-          (Number(it?.product?.price) || 0) +
-          (Number(it?.options?.priceDelta) || 0);
-        return sum + unit * (it?.qty || 1);
-      }, 0),
+      payItems.reduce((sum, it) => sum + displayedUnitPrice(it) * (it.qty || 1), 0),
     [payItems]
   );
 
@@ -129,8 +128,10 @@ export default function CheckoutPage() {
     // every: 필수 항목 모두 값이 채워져 있는지 확인
     keys.every((k) => String(form[k] ?? "").trim().length > 0);
 
+  const basket = JSON.stringify(payItems.map(it => [it.key, it.qty, it.product.price, it.options?.priceDelta]));
+  const priceReview = lastError?.action?.type === "confirm_prices" && lastError.action.slot === slot && lastError.action.basket === basket;
   const canSubmit =
-    ready && !needsLogin && !submitting &&
+    ready && !needsLogin && !submitting && !priceReview &&
     payItems.length > 0 &&
     requiredFilled("name", "phone", "zipcode", "address1", "address2", "depositor") &&
     !!agree;
@@ -182,6 +183,7 @@ export default function CheckoutPage() {
         const base = {
           productId: Number(it?.product?.id),
           qty: Number(it?.qty || 1),
+          confirmedUnitPrice: displayedUnitPrice(it),
         };
 
         const rawOv =
@@ -346,7 +348,21 @@ export default function CheckoutPage() {
 
       if (err?.response?.status === 401 || err?.code === "AUTH_REQUIRED") {
         setSubmitError(mapCheckoutErrorToUx("AUTH_REQUIRED"));
-      } else if (body?.code) {
+      } else if (body?.code === "ORDER_PRICE_CHANGED") {
+        const { lines, total: currentTotal } = body.details;
+        const changes = lines.map(line => {
+          const key = makeLineKey(line.productId, { optionValues: line.optionValues });
+          const item = payItems.find(it => it.key === key);
+          const options = Object.values(line.optionValues).join(" / ");
+          const name = [item?.product.name, options].filter(Boolean).join(" ");
+          return `${name}: ${(line.basePrice + line.priceDelta).toLocaleString()}원`;
+        });
+        setSubmitError({
+          title: "변경된 주문 금액을 확인해주세요",
+          message: [...changes, `주문 합계 ${currentTotal.toLocaleString()}원`].join("\n"),
+          action: { type: "confirm_prices", label: "변경된 가격 확인", slot, basket, lines },
+        });
+      } else if (body?.code && err.response?.status < 500) {
         const ux = mapCheckoutErrorToUx(body.code, body.message, body.details);
         setSubmitError(ux);
 
@@ -367,6 +383,8 @@ export default function CheckoutPage() {
     }
   }, [
     slot,
+    basket,
+    makeLineKey,
     submitting,
     ready,
     needsLogin,
@@ -394,6 +412,11 @@ export default function CheckoutPage() {
     const type = submitError?.action?.type;
     if (!type) return;
 
+    if (type === "confirm_prices") {
+      if (priceReview) confirmPrices(submitError.action.lines);
+      setSubmitError(null);
+      return;
+    }
     if (type === "new_attempt" && submitError.action.slot === slot) {
       finishAttempt(slot, submitError.action.key);
       setSubmitError(null);
@@ -426,7 +449,7 @@ export default function CheckoutPage() {
     if (type === "close") {
       setSubmitError(null);
     }
-  }, [slot, submitError, submitOrder, navigate, openPostcode]);
+  }, [slot, priceReview, confirmPrices, submitError, submitOrder, navigate, openPostcode]);
 
   return (
     <main
@@ -478,8 +501,7 @@ export default function CheckoutPage() {
             const qty = it.qty || 1;
 
             // 라인 단가(상품가 + 옵션추가금)
-            const unit =
-              (Number(p.price) || 0) + (Number(it?.options?.priceDelta) || 0);
+            const unit = displayedUnitPrice(it);
 
             return (
               <li key={it.key} className="flex justify-between text-sm">

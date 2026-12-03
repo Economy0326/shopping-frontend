@@ -2,8 +2,8 @@ export const attemptSlot = user => user ? `shopping.checkout.member.${user.id}` 
 
 async function fingerprint(payload) {
   const quantities = new Map();
-  for (const { productId, optionValues, qty } of payload.items) {
-    const combination = JSON.stringify([productId, optionValues?.size || "", optionValues?.color || ""]);
+  for (const { productId, optionValues, qty, confirmedUnitPrice } of payload.items) {
+    const combination = JSON.stringify([productId, optionValues?.size || "", optionValues?.color || "", confirmedUnitPrice]);
     quantities.set(combination, (quantities.get(combination) || 0) + qty);
   }
   const normalized = {

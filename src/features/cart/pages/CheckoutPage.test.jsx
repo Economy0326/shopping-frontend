@@ -50,7 +50,14 @@ jest.mock("features/auth/context/AuthContext", () => ({
   useAuth: () => ({ user: mockUser, ready: true }),
 }));
 jest.mock("features/cart/context/CartContext", () => ({
-  useCart: () => ({ cart: mockCart, clearCart: mockClear }),
+  useCart: () => ({
+    cart: mockCart, clearCart: mockClear,
+    makeLineKey: (id, options) => id + "|size=" + options.optionValues.size,
+    confirmPrices: ([line]) => {
+      mockCart = mockCart.map(item => ({ ...item, product: { ...item.product, price: line.basePrice },
+        options: { ...item.options, priceDelta: line.priceDelta } }));
+    },
+  }),
 }));
 jest.mock("shared/api/system.api", () => ({
   SystemAPI: { bankAccount: async () => null },
@@ -125,7 +132,7 @@ it.each([true, false])(
     );
     expect(config.headers["Idempotency-Key"]).toBeTruthy();
     expect(config.data.items).toEqual([
-      { productId: 2, qty: 2, optionValues: { size: "M" } },
+      { productId: 2, qty: 2, optionValues: { size: "M" }, confirmedUnitPrice: 120 },
     ]);
     expect(config.data.payment).toEqual({
       method: "BANK_TRANSFER",
@@ -191,6 +198,33 @@ it("keeps incomplete attempts separate for guests and two accounts", async () =>
   expect(keys[1]).toBe(keys[3]);
   const saved = JSON.stringify(sessionStorage);
   for (const raw of ["수령인", "010-0000", "fixture-token", "상세"]) expect(saved).not.toContain(raw);
+});
+
+it("shows revised prices and waits for acceptance and a separate submission", async () => {
+  mockSend.mockRejectedValueOnce({ response: { status: 409, data: { error: {
+    code: "ORDER_PRICE_CHANGED", details: { total: 260, lines: [
+      { productId: 2, optionValues: { size: "M" }, basePrice: 140, priceDelta: -10 },
+    ] },
+  } } } }).mockRejectedValueOnce(new Error("disconnected"))
+    .mockResolvedValueOnce({ data: { data: { id: "repriced" } } });
+  const page = await fillCheckout();
+  submit();
+  await screen.findByText("변경된 주문 금액을 확인해주세요");
+  expect(screen.getByRole("button", { name: "주문 생성" }).disabled).toBe(true);
+  expect(screen.getByText(/주문 합계 260원/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "변경된 가격 확인" }));
+  expect(screen.getByText("합계: 260원")).toBeTruthy();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  submit();
+  await screen.findByText("주문 결과를 확인하지 못했습니다");
+  page.unmount();
+  await fillCheckout();
+  submit();
+  await waitFor(() => expect(mockClear).toHaveBeenCalledTimes(1));
+  const requests = mockSend.mock.calls.map(([config]) => config);
+  expect(requests.map(c => c.data.items[0].confirmedUnitPrice)).toEqual([120, 130, 130]);
+  expect(requests[0].headers["Idempotency-Key"]).not.toBe(requests[1].headers["Idempotency-Key"]);
+  expect(requests[1].headers["Idempotency-Key"]).toBe(requests[2].headers["Idempotency-Key"]);
 });
 
 it("preserves fields after a 401 and cannot resubmit the member cart anonymously", async () => {
