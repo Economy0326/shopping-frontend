@@ -6,8 +6,6 @@ export const AUTH = {
 
   REGISTER: "/auth/register",
   PW_CHANGE: "/auth/change-password",
-  PW_RESET_REQUEST: "/auth/password-reset/request",
-  PW_RESET_CONFIRM: "/auth/password-reset/confirm",
 };
 
 export const PRODUCTS = {

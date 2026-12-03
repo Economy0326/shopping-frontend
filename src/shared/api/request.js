@@ -1,19 +1,17 @@
 import { api } from "shared/api/httpClient";
+import { getAuthVersion } from "shared/api/tokenMemory";
 
 // axios 직접 호출 금지
 export async function request(path, options = {}) {
   const { method = "GET", params, body, headers = {}, silentAuth = false } = options;
 
-  const finalHeaders = { ...headers };
-
-  // silentAuth는 axios custom field 말고 헤더로 태그 박기
-  if (silentAuth) finalHeaders["x-silent-auth"] = "1";
-
   const reqConfig = {
     url: path,
     method,
     params,
-    headers: finalHeaders,
+    headers: { ...headers },
+    silentAuth,
+    authVersion: getAuthVersion(),
   };
 
   // body가 명시적으로 제공된 경우에만 data 필드를 포함

@@ -4,8 +4,8 @@ import { idemHeaders } from "shared/utils/idempotency";
 import { pickData } from "shared/api/pickers";
 
 export const UsersAPI = {
-  async me({ silentAuth = false } = {}) {
-    return pickData(await request(USERS.ME, { silentAuth }));
+  async me(options = {}) {
+    return pickData(await request(USERS.ME, options));
   },
 
   // 프로필 수정

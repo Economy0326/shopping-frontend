@@ -3,31 +3,19 @@ import { useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "features/auth/context/AuthContext";
 
-export default function LoginModal({ setShowLoginModal, onClose }) {
+export default function LoginModal({ onClose }) {
   const navigate = useNavigate();
-  const { login } = useAuth();
-
-  const closeModal = useCallback(() => {
-    if (typeof setShowLoginModal === "function") {
-      setShowLoginModal(false);
-      return;
-    }
-
-    if (typeof onClose === "function") {
-      onClose();
-    }
-  }, [setShowLoginModal, onClose]);
+  const { login, loading } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
 
   const closeAndGo = useCallback(
     (to) => {
-      closeModal();
+      onClose();
       navigate(to);
     },
-    [navigate, closeModal]
+    [navigate, onClose]
   );
 
   const onLogin = useCallback(async () => {
@@ -35,26 +23,23 @@ export default function LoginModal({ setShowLoginModal, onClose }) {
       toast.error("이메일과 비밀번호를 입력해주세요");
       return;
     }
-    setLoading(true);
-    const res = await login({ email, password });
-    setLoading(false);
-
+    const res = await login({ email: email.trim(), password });
     if (res?.ok) {
-      closeModal();
-    } else {
+      toast.success("로그인 되었습니다.");
+    } else if (res?.error) {
       toast.error("로그인 실패");
     }
-  }, [email, password, login, closeModal]);
+  }, [email, password, login]);
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-red-500 text-white p-6 rounded w-11/12 sm:w-3/4 md:w-1/2 lg:w-1/3">
+      <div role="dialog" aria-modal="true" aria-label="로그인" className="bg-red-500 text-white p-6 rounded w-11/12 sm:w-3/4 md:w-1/2 lg:w-1/3">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-sm font-extrabold uppercase tracking-tight">LOGIN</h2>
           <button
             type="button"
             className="text-sm font-extrabold uppercase tracking-tight hover:text-gray-200"
-            onClick={closeModal}
+            onClick={onClose}
           >
             GET OUT
           </button>
@@ -95,14 +80,6 @@ export default function LoginModal({ setShowLoginModal, onClose }) {
           className="w-full bg-white text-red-500 text-2xl font-extrabold rounded py-2 mb-1 disabled:opacity-60"
         >
           CREATE AN ACCOUNT
-        </button>
-
-        <button
-          onClick={() => closeAndGo("/auth/password-reset")}
-          disabled={loading}
-          className="w-full bg-white/90 text-red-600 text-md font-extrabold rounded py-2 mt-2 disabled:opacity-60"
-        >
-          FORGOT PASSWORD
         </button>
       </div>
     </div>

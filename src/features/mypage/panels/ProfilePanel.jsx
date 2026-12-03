@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 import { useAuth } from "features/auth/context/AuthContext";
 import { Link } from "react-router-dom";
 import { getApiErrorMessage } from "shared/api/request";
-import { UsersAPI } from "features/users/api/users.api";
 import { notify } from "shared/ui/notify";
 
 export default function ProfilePanel() {
-  const { user, setUser, ready } = useAuth();
+  const { user, updateProfile, ready } = useAuth();
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -74,7 +73,7 @@ export default function ProfilePanel() {
       setSaving(true);
 
       // 프론트는 name으로 보내고, 백엔드가 displayName으로 매핑 처리하도록 함
-      const res = await UsersAPI.updateProfile({
+      const saved = await updateProfile({
         name: form.name,
         phone: form.phone,
         address: {
@@ -84,14 +83,7 @@ export default function ProfilePanel() {
         },
       });
 
-      const updated = res || null;
-
-      // updateProfile이 user 객체를 내려주도록 UsersService를 수정했으니
-      if (updated && typeof updated === "object") {
-        setUser(updated);
-      }
-
-      notify.success("저장되었습니다.");
+      if (saved) notify.success("저장되었습니다.");
     } catch (err) {
       notify.error(getApiErrorMessage(err));
     } finally {
