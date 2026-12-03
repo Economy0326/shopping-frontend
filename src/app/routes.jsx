@@ -142,7 +142,8 @@ export default function AppRoutes() {
           <Route path="products/:id/edit" element={<AdminProductEdit />} />
           <Route path="notices" element={<AdminNoticesPage />} />
           <Route path="qna" element={<AdminQnaPage />} />
-          <Route path="faq" element={<AdminFaqPage />} />
+          <Route path="faq" element={<AdminFaqPage key="faq" />} />
+          <Route path="bank-account" element={<AdminFaqPage key="bankAccount" policyKey="bankAccount" />} />
         </Route>
       </Route>
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { OrdersAPI } from "features/orders/api/orders.api";
-import { request, getApiErrorMessage } from "shared/api/request";
-import { SYSTEM } from "shared/api/endpoints";
+import { getApiErrorMessage } from "shared/api/request";
+import BankInstructions from "features/orders/BankInstructions";
 import { statusLabel, statusColor } from "shared/utils/orderStatusView";
 import { buildTrackingUrl } from "shared/utils/buildTrackingUrl";
 import {
@@ -43,7 +43,6 @@ export default function OrderDetailPage() {
   const { id } = useParams();
 
   const [order, setOrder] = useState(null);
-  const [bankPolicy, setBankPolicy] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -76,11 +75,6 @@ export default function OrderDetailPage() {
     // eslint-disable-next-line
   }, [id]);
 
-  useEffect(() => {
-    request(SYSTEM.POLICY("bankAccount"))
-      .then((res) => setBankPolicy(res?.data ?? null))
-      .catch(() => {});
-  }, []);
 
   const status = order?.status;
 
@@ -201,25 +195,7 @@ export default function OrderDetailPage() {
         <section className="border rounded-2xl p-4">
           <h2 className="font-bold mb-2">입금 안내</h2>
 
-          {bankPolicy?.value ? (
-            typeof bankPolicy.value === "string" ? (
-              <p className="text-sm whitespace-pre-line">{bankPolicy.value}</p>
-            ) : (
-              <>
-                <p className="text-sm">
-                  <b>{bankPolicy.value.bank}</b> {bankPolicy.value.account} / 예금주{" "}
-                  <b>{bankPolicy.value.holder}</b>
-                </p>
-                {bankPolicy.value.notice && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {bankPolicy.value.notice}
-                  </p>
-                )}
-              </>
-            )
-          ) : (
-            <p className="text-sm text-gray-600">무통장 입금 확인 후 배송이 진행됩니다.</p>
-          )}
+          <BankInstructions />
 
           <p className="mt-2 text-sm">
             입금 금액: <b>{formatWon(order.amounts?.grandTotal)}</b>

@@ -47,6 +47,7 @@ export default function AdminLayout() {
           <TabLink to="/admin/notices" label="notices" />
           <TabLink to="/admin/qna" label="qna" />
           <TabLink to="/admin/faq" label="faq" />
+          <TabLink to="/admin/bank-account" label="입금 안내" />
 
           <button
             type="button"

@@ -6,7 +6,7 @@ import { useAuth } from "features/auth/context/AuthContext";
 import { attemptSlot, beginAttempt, finishAttempt } from "features/cart/checkoutAttempt";
 import { OrdersAPI } from "features/orders/api/orders.api";
 import { rememberGuestPhone } from "features/orders/guestOrderPhone";
-import { SystemAPI } from "shared/api/system.api";
+import BankInstructions from "features/orders/BankInstructions";
 import { getAuthVersion } from "shared/api/tokenMemory";
 import {
   getApiErrorMessage,
@@ -85,26 +85,8 @@ export default function CheckoutPage() {
     return () => { activeSession.current = null; };
   }, [slot]);
 
-  // bankAccount 정책(/system/policies/bankAccount)
-  const [bankInfo, setBankInfo] = useState(null);
-
   const isGuestCheckout = ready && !user && !needsLogin;
   
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const data = await SystemAPI.bankAccount();
-        if (alive) setBankInfo(data ?? null);
-      } catch {
-        if (alive) setBankInfo(null);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
-
   // 결제 대상 없으면 장바구니로 리다이렉트
   useEffect(() => {
     if (!ready || !cartReady || needsLogin || submitting || didNavigate.current) return;
@@ -531,13 +513,8 @@ export default function CheckoutPage() {
 
       <section className="border rounded p-4">
         <h2 className="font-bold mb-2">무통장입금 안내</h2>
-        <p className="text-sm">은행: {bankInfo?.bank ?? "은행명 미설정"}</p>
-        <p className="text-sm">계좌: {bankInfo?.account ?? "계좌 미설정"}</p>
-        <p className="text-sm">예금주: {bankInfo?.holder ?? "예금주 미설정"}</p>
-        <p className="text-xs text-gray-500 mt-2">
-          {bankInfo?.notice ??
-            "주문 후 12시간 내 입금이 확인되지 않으면 주문이 자동 취소됩니다."}
-        </p>
+        <BankInstructions />
+        <p className="text-xs text-gray-500 mt-2">주문 후 12시간 내 입금이 확인되지 않으면 주문이 자동 취소됩니다.</p>
       </section>
 
       {isGuestCheckout && (

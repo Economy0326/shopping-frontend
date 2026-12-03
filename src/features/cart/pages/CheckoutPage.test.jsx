@@ -63,7 +63,7 @@ jest.mock("features/cart/context/CartContext", () => ({
   }),
 }));
 jest.mock("shared/api/system.api", () => ({
-  SystemAPI: { bankAccount: async () => null },
+  SystemAPI: { bankAccount: jest.fn(async () => null) },
 }));
 jest.mock("features/users/api/users.api", () => ({
   UsersAPI: { saveDefaultAddress: async () => {} },
@@ -73,6 +73,7 @@ const cartCheckout = () => <CartProvider user={mockUser}><CheckoutPage /></CartP
 
 beforeEach(() => {
   jest.clearAllMocks();
+  require("shared/api/system.api").SystemAPI.bankAccount.mockResolvedValue(null);
   sessionStorage.clear();
   localStorage.clear();
   mockLocation = {};
@@ -330,7 +331,7 @@ it("restores a selected checkout, resumes the same member attempt after expirati
   const [first, retry] = mockSend.mock.calls.map(([config]) => config);
   expect(first.headers["Idempotency-Key"]).toBe(retry.headers["Idempotency-Key"]);
   expect(retry.data).toEqual(first.data);
-  expect(storedKeys(memberKey)).toEqual(["3"]);
+  await waitFor(() => expect(storedKeys(memberKey)).toEqual(["3"]));
   expect(storedKeys("cart_guest")).toEqual(["3"]);
   expect(sessionStorage.getItem("shopping.checkout.member.7")).toBeNull();
 });
@@ -469,4 +470,12 @@ it("sends guest contact only in the bodies of lookup, confirmation, cancellation
       { phone, reason: "test", memo: "memo" },
     ],
   ]);
+});
+
+it("renders the administrator's bank instructions from the policy envelope", async () => {
+  require("shared/api/system.api").SystemAPI.bankAccount.mockResolvedValueOnce({
+    key: "bankAccount", value: "합성 입금 안내", updatedAt: "2026-12-03",
+  });
+  render(<CheckoutPage />);
+  expect(await screen.findByText("합성 입금 안내")).toBeTruthy();
 });

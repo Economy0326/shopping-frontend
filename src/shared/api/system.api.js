@@ -13,9 +13,8 @@ export const SystemAPI = {
     return this.policy("bankAccount");
   },
 
-  // FAQ 업데이트 (관리자용)
-  async updateFaq(value) {
-    const res = await request(SYSTEM.POLICY("faq"), {
+  async updatePolicy(key, value) {
+    const res = await request(SYSTEM.POLICY(key), {
       method: "PUT",
       body: { value },
     });
