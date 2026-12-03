@@ -62,6 +62,9 @@ jest.mock("ui/components/LoginModal", () => () => <div>로그인 창</div>);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionStorage.clear();
+  Object.defineProperty(window, "crypto", { configurable: true, value: require("crypto").webcrypto });
+  global.TextEncoder = require("util").TextEncoder;
   clearToken();
   mockUser = null;
   mockCart = [mockItem];
@@ -134,6 +137,61 @@ it.each([true, false])(
     );
   },
 );
+
+it("reuses the key after a lost reply, remount and duplicate click", async () => {
+  mockSend.mockRejectedValueOnce(new Error("disconnected"))
+    .mockResolvedValueOnce({ data: { data: { id: "retrieved" } } });
+  const page = await fillCheckout();
+  submit();
+  await waitFor(() => expect(screen.getByRole("button", { name: "주문 생성" }).disabled).toBe(false));
+  page.unmount();
+  await fillCheckout();
+  const button = screen.getByRole("button", { name: "주문 생성" });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(mockClear).toHaveBeenCalledTimes(1));
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  const keys = mockSend.mock.calls.map(([config]) => config.headers["Idempotency-Key"]);
+  expect(new Set(keys).size).toBe(1);
+  expect(mockNavigate).toHaveBeenCalledTimes(1);
+});
+
+it("requires an explicit new attempt for changed details after an unknown outcome or conflict", async () => {
+  mockSend.mockRejectedValueOnce(new Error("disconnected"))
+    .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: "IDEMPOTENCY_CONFLICT" } } } });
+  await fillCheckout();
+  submit();
+  await screen.findByText("주문 결과를 확인하지 못했습니다");
+  fireEvent.change(screen.getByPlaceholderText("상세주소"), { target: { value: "다른 주소" } });
+  submit();
+  await screen.findByText("이전 주문 확인 필요");
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  const restart = "이전 주문을 확인했습니다. 새 주문 시작";
+  fireEvent.click(screen.getByRole("button", { name: restart }));
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  submit();
+  await screen.findByText("이전 주문 확인 필요");
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  expect(new Set(mockSend.mock.calls.map(([c]) => c.headers["Idempotency-Key"])).size).toBe(2);
+  expect(mockClear).not.toHaveBeenCalled();
+});
+
+it("keeps incomplete attempts separate for guests and two accounts", async () => {
+  mockSend.mockRejectedValue(new Error("disconnected"));
+  for (const id of [null, 1, 2, 1]) {
+    mockUser = id ? { id } : null;
+    if (id) setAccessToken("fixture-token");
+    const page = await fillCheckout();
+    submit();
+    await screen.findByText("주문 결과를 확인하지 못했습니다");
+    page.unmount();
+  }
+  const keys = mockSend.mock.calls.map(([c]) => c.headers["Idempotency-Key"]);
+  expect(new Set(keys).size).toBe(3);
+  expect(keys[1]).toBe(keys[3]);
+  const saved = JSON.stringify(sessionStorage);
+  for (const raw of ["수령인", "010-0000", "fixture-token", "상세"]) expect(saved).not.toContain(raw);
+});
 
 it("preserves fields after a 401 and cannot resubmit the member cart anonymously", async () => {
   mockUser = { id: 7 };

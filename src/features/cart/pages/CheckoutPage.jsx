@@ -4,6 +4,7 @@ import { useCart } from "features/cart/context/CartContext";
 import { useAuth } from "features/auth/context/AuthContext";
 import LoginModal from "ui/components/LoginModal";
 
+import { attemptSlot, beginAttempt, finishAttempt } from "features/cart/checkoutAttempt";
 import { OrdersAPI } from "features/orders/api/orders.api";
 import { SystemAPI } from "shared/api/system.api";
 import {
@@ -72,6 +73,12 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   // 언마운트/중복 네비게이션 방지
   const didNavigate = useRef(false);
+  const busy = useRef(false);
+  const slot = attemptSlot(user);
+  const activeSlot = useRef(slot);
+  activeSlot.current = slot;
+  useEffect(() => () => { activeSlot.current = null; }, []);
+  useEffect(() => { activeSlot.current = slot; }, [slot]);
 
   // bankAccount 정책(/system/policies/bankAccount)
   const [bankInfo, setBankInfo] = useState(null);
@@ -242,7 +249,7 @@ export default function CheckoutPage() {
   // 실제 주문 생성 로직을 별도 함수로 분리
   const submitOrder = useCallback(async () => {
     // 중복 제출 방지
-    if (submitting || !ready || needsLogin) return;
+    if (busy.current || didNavigate.current || submitting || !ready || needsLogin) return;
 
     // 이전 에러 초기화
     setSubmitError(null);
@@ -272,9 +279,14 @@ export default function CheckoutPage() {
 
     const payload = buildCheckoutPayload();
 
+    let attempt;
+    busy.current = true;
     try {
       setSubmitting(true);
-      const res = await OrdersAPI.checkout(payload, { requireAccessToken: Boolean(user) });
+      attempt = await beginAttempt(slot, payload);
+      if (activeSlot.current !== slot) return;
+      const res = await OrdersAPI.checkout(payload, { key: attempt.key, requireAccessToken: Boolean(user) });
+      if (activeSlot.current !== slot) return;
 
       // 응답 포맷 통일 기준으로만 읽기
       const newId = res?.data?.id;
@@ -284,6 +296,7 @@ export default function CheckoutPage() {
 
       // 기본 배송지 저장은 best-effort로 수행
       await saveDefaultAddressIfNeeded();
+      if (activeSlot.current !== slot) return;
 
       // 결제 성공 후 장바구니 정리
       if (isSelectedCheckout) {
@@ -311,8 +324,25 @@ export default function CheckoutPage() {
           });
         }
       }
+      finishAttempt(slot, attempt.key);
     } catch (err) {
+      if (activeSlot.current !== slot) return;
       const body = getApiErrorBody(err);
+      if (err?.code === "UNRESOLVED_CHECKOUT" || body?.code === "IDEMPOTENCY_CONFLICT") {
+        setSubmitError({
+          title: "이전 주문 확인 필요",
+          message: "이전 주문의 결과를 먼저 확인하세요. 같은 내용은 그대로 다시 제출할 수 있습니다. 별도 주문이 필요할 때만 새 주문을 시작하세요.",
+          action: { type: "new_attempt", label: "이전 주문을 확인했습니다. 새 주문 시작", slot, key: err.previousKey || attempt?.key },
+        });
+        return;
+      }
+      if (!attempt) {
+        setSubmitError({ title: "주문 시도 저장 실패", message: "브라우저의 보안 연결과 탭 저장소 사용 설정을 확인한 후 다시 시도하세요." });
+        return;
+      }
+      if ([400, 404, 409].includes(err?.response?.status) && body?.code) {
+        finishAttempt(slot, attempt.key);
+      }
 
       if (err?.response?.status === 401 || err?.code === "AUTH_REQUIRED") {
         setSubmitError(mapCheckoutErrorToUx("AUTH_REQUIRED"));
@@ -325,16 +355,18 @@ export default function CheckoutPage() {
         });
       } else {
         setSubmitError({
-          title: "주문 생성 실패",
-          message: getApiErrorMessage(err, "주문 생성 중 오류가 발생했습니다."),
+          title: "주문 결과를 확인하지 못했습니다",
+          message: "입력 내용을 유지하고 다시 시도하면 같은 주문의 결과를 확인할 수 있습니다.",
           action: { type: "retry", label: "다시 시도" },
         });
       }
       didNavigate.current = false;
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
   }, [
+    slot,
     submitting,
     ready,
     needsLogin,
@@ -362,6 +394,11 @@ export default function CheckoutPage() {
     const type = submitError?.action?.type;
     if (!type) return;
 
+    if (type === "new_attempt" && submitError.action.slot === slot) {
+      finishAttempt(slot, submitError.action.key);
+      setSubmitError(null);
+      return;
+    }
     if (type === "retry") {
       await submitOrder();
       return;
@@ -389,7 +426,7 @@ export default function CheckoutPage() {
     if (type === "close") {
       setSubmitError(null);
     }
-  }, [submitError, submitOrder, navigate, openPostcode]);
+  }, [slot, submitError, submitOrder, navigate, openPostcode]);
 
   return (
     <main

@@ -3,10 +3,10 @@ import { ORDERS } from "shared/api/endpoints";
 import { idemHeaders } from "shared/utils/idempotency";
 
 export const OrdersAPI = {
-  checkout(payload, { requireAccessToken = false } = {}) {
+  checkout(payload, { key, requireAccessToken = false } = {}) {
     return request(ORDERS.ROOT, {
       method: "POST",
-      headers: idemHeaders(),
+      headers: { "Idempotency-Key": key },
       body: payload,
       requireAccessToken,
     });
