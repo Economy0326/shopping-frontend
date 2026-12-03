@@ -155,6 +155,62 @@ it("ignores a bootstrap rotation received after logout", async () => {
   expect(screen.getByText("guest")).toBeTruthy();
 });
 
+it.each([
+  ["successful replacement login", true, null, "token-b"],
+  ["failed replacement login", false, null, "token-a"],
+  ["successful login then failed registration", true, "failure", "token-b"],
+  ["successful login then successful registration", true, "success", "token-c"],
+])("logs out the last cookie issued by this tab after %s and reloads signed out", async (_, loginSucceeds, registration, target) => {
+  let cookie = "token-a";
+  setAccessToken(cookie);
+  const login = pending();
+  const logoutHeaders = [];
+  transport.mockImplementation(async config => {
+    switch (config.url) {
+      case "/auth/login":
+        await login.promise;
+        if (!loginSucceeds) return rejectRequest(config, 401, "AUTH_INVALID_CREDENTIALS");
+        cookie = "token-b";
+        return reply({ accessToken: cookie });
+      case "/auth/register":
+        if (registration === "failure") return rejectRequest(config, 409, "AUTH_EMAIL_EXISTS");
+        cookie = "token-c";
+        return reply({ accessToken: cookie });
+      case "/auth/logout":
+        logoutHeaders.push(config.headers.Authorization);
+        if (config.headers.Authorization === `Bearer ${cookie}`) cookie = null;
+        return reply(true);
+      case "/auth/refresh":
+        return cookie ? reply({ accessToken: cookie }) : rejectRequest(config, 401, "AUTH_REFRESH_MISSING");
+      default:
+        return defaultResponse(config);
+    }
+  });
+  const page = mount();
+  await screen.findByText("First");
+  let signIn;
+  let register;
+  let signOut;
+  act(() => { signIn = auth.login(credentials); });
+  await waitFor(() => expect(calls("/auth/login")).toHaveLength(1));
+  act(() => {
+    if (registration) register = auth.register(credentials);
+    signOut = auth.logout();
+  });
+  expect(calls("/auth/logout")).toHaveLength(0);
+  await act(async () => {
+    login.resolve();
+    await Promise.all([signIn, register, signOut]);
+  });
+  expect(logoutHeaders).toEqual([`Bearer ${target}`]);
+  expect(getAccessToken()).toBeNull();
+  page.unmount();
+  mount();
+  await screen.findByText("guest");
+  expect(calls("/auth/refresh")).toHaveLength(1);
+  expect(calls("/users/me")).toHaveLength(1);
+});
+
 it("ignores login profile verification that completes after logout", async () => {
   mount();
   await screen.findByText("guest");

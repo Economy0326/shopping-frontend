@@ -1,14 +1,23 @@
 import { request } from "shared/api/request";
 import { AUTH } from "shared/api/endpoints";
-import { getAuthVersion } from "shared/api/tokenMemory";
+import { getAuthVersion, noteIssuedCookieBearer, takeIssuedCookieBearer } from "shared/api/tokenMemory";
+import { pickData } from "shared/api/pickers";
 
 // 화면이 바뀌어도 브라우저는 Set-Cookie를 적용하므로 응답 순서를 보장한다.
 let cookieWrite = Promise.resolve();
 let pendingRefresh = null;
-function postWithCookie(path, options = {}) {
-  const pending = cookieWrite.then(() => request(path, { ...options, method: "POST" }));
-  cookieWrite = pending.catch(() => {});
+function enqueueCookieWrite(operation) {
+  const pending = cookieWrite.then(operation);
+  cookieWrite = pending.then(() => {}, () => {});
   return pending;
+}
+
+function postWithCookie(path, options = {}) {
+  return enqueueCookieWrite(async () => {
+    const response = await request(path, { ...options, method: "POST" });
+    noteIssuedCookieBearer(pickData(response)?.accessToken);
+    return response;
+  });
 }
 
 export const AuthAPI = {
@@ -28,8 +37,12 @@ export const AuthAPI = {
     return promise;
   },
   logout(token) {
-    return postWithCookie(AUTH.LOGOUT, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    return enqueueCookieWrite(() => {
+      const cookieBearer = takeIssuedCookieBearer() || token;
+      return request(AUTH.LOGOUT, {
+        method: "POST",
+        headers: cookieBearer ? { Authorization: `Bearer ${cookieBearer}` } : {},
+      });
     });
   },
   changePassword(payload) {

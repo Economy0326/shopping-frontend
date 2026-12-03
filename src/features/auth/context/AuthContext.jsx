@@ -55,7 +55,9 @@ export function AuthProvider({ children }) {
     const { version, pending } = bootstrap.current;
     let active = true;
     pending.then(session => {
-      if (!active || !isCurrent(version)) return;
+      if (!active) return;
+      bootstrap.current = null;
+      if (!isCurrent(version)) return;
       setAccessToken(session?.token);
       setUser(session?.user ?? null);
       setReady(true);
