@@ -62,6 +62,13 @@ export function mapCheckoutErrorToUx(code, message, details) {
         action: { type: "go_login", label: "로그인" },
       };
 
+    case "NOT_FOUND":
+      return {
+        title: "주문할 수 없는 상품입니다",
+        message: "상품 판매 상태가 변경되었습니다. 장바구니에서 주문 항목을 확인해주세요.",
+        action: { type: "go_cart", label: "장바구니로" },
+      };
+
     case "OUT_OF_STOCK":
       return {
         title: "재고가 부족합니다",

@@ -62,7 +62,4 @@ export const OrdersAPI = {
     });
   },
 
-  track(id) {
-    return request(ORDERS.TRACK(id));
-  },
 };

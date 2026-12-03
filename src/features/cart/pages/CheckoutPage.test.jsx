@@ -264,6 +264,7 @@ it("preserves fields after a 401 and cannot resubmit the member cart anonymously
 });
 
 it.each([
+  ["NOT_FOUND", "주문할 수 없는 상품입니다"],
   ["VARIANT_NOT_FOUND", "옵션을 다시 확인해주세요"],
   ["OUT_OF_STOCK", "재고가 부족합니다"],
   ["VALIDATION_ERROR", "입력값이 올바르지 않습니다"],
@@ -274,7 +275,7 @@ it.each([
       throw {
         config,
         response: {
-          status: 400,
+          status: ({ NOT_FOUND: 404, VARIANT_NOT_FOUND: 404, OUT_OF_STOCK: 409 })[code] || 400,
           data: { error: { code, message: "확인 필요" } },
         },
       };
@@ -285,7 +286,7 @@ it.each([
     expect(screen.getByDisplayValue("상세")).toBeTruthy();
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockClear).not.toHaveBeenCalled();
-    if (code === "VARIANT_NOT_FOUND") {
+    if (code === "VARIANT_NOT_FOUND" || code === "NOT_FOUND") {
       fireEvent.click(screen.getByRole("button", { name: "장바구니로" }));
       expect(mockNavigate).toHaveBeenCalledWith("/cart");
     }

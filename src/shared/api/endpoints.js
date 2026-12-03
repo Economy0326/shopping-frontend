@@ -26,8 +26,6 @@ export const ORDERS = {
   CONFIRM: (id) => `/orders/${id}/confirm`,
   CANCEL: (id) => `/orders/${id}/cancel-request`,
   RETURN: (id) => `/orders/${id}/return-request`,
-  // (선택) 배송 추적 정보
-  TRACK: (id) => `/orders/${id}/tracking`,
 };
 
 export const NOTICES = {
