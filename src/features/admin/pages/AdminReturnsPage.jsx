@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminReturnsAPI } from "features/admin/api/adminReturns.api";
 import { getApiErrorMessage } from "shared/api/request";
@@ -23,6 +23,9 @@ export default function AdminReturnsPage() {
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
 
+  const [appliedQ, setAppliedQ] = useState("");
+  const sequence = useRef(0);
+
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveTarget, setApproveTarget] = useState(null);
   const [approveMemo, setApproveMemo] = useState("");
@@ -34,29 +37,33 @@ export default function AdminReturnsPage() {
   const [rejectLoading, setRejectLoading] = useState(false);
 
   const load = async (page = 1) => {
+    const current = ++sequence.current;
     try {
       setLoading(true);
       const res = await AdminReturnsAPI.list({
         page,
         size: meta.size,
         ...(status ? { status } : {}),
-        ...(q.trim() ? { q: q.trim() } : {}),
+        ...(appliedQ ? { q: appliedQ } : {}),
       });
 
+      if (current !== sequence.current) return;
       setRows(res?.data ?? []);
       setMeta(res?.meta ?? { page, size: meta.size, total: 0 });
     } catch (e) {
+      if (current !== sequence.current) return;
+      setMeta({ page: 1, size: meta.size, total: 0 });
       notify.error(getApiErrorMessage(e, "반품 목록 로드 실패"));
       setRows([]);
     } finally {
-      setLoading(false);
+      if (current === sequence.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     load(1);
     // eslint-disable-next-line
-  }, [status]);
+  }, [status, appliedQ]);
 
   const hasNext = useMemo(
     () => (meta.page || 1) * (meta.size || 20) < (meta.total || 0),
@@ -125,22 +132,17 @@ export default function AdminReturnsPage() {
     }
   };
 
-  const filtered = useMemo(() => {
-    const qq = q.trim().toLowerCase();
-    return rows.filter((r) => {
-      const okQ = qq ? String(r.orderId ?? "").toLowerCase().includes(qq) : true;
-      const okS = status ? r.status === status : true;
-      return okQ && okS;
-    });
-  }, [rows, q, status]);
-
   return (
     <main className="space-y-4">
       <h2 className="uppercase font-extrabold tracking-tight text-xl md:text-2xl">
         returns & refunds
       </h2>
 
-      <div className="flex flex-col md:flex-row gap-2">
+      <form className="flex flex-col md:flex-row gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (q.trim() === appliedQ) load(1);
+        else setAppliedQ(q.trim());
+      }}>
         <select
           className="border rounded px-3 py-2"
           value={status}
@@ -156,14 +158,13 @@ export default function AdminReturnsPage() {
         <input
           className="border rounded px-3 py-2 flex-1"
           placeholder="orderId 검색"
+          maxLength={100}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
 
-        <button className="border rounded px-3 py-2" onClick={() => load(1)}>
-          새로고침
-        </button>
-      </div>
+        <button type="submit" className="border rounded px-3 py-2">검색</button>
+      </form>
 
       {loading && <p className="text-sm text-gray-500">로딩중…</p>}
 
@@ -181,7 +182,7 @@ export default function AdminReturnsPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((r) => {
+            {rows.map((r) => {
               const canAction = r.status === "REQUESTED";
               return (
                 <tr key={r.id}>
@@ -230,7 +231,7 @@ export default function AdminReturnsPage() {
               );
             })}
 
-            {filtered.length === 0 && !loading && (
+            {rows.length === 0 && !loading && (
               <tr>
                 <td colSpan={7} className="p-6 text-center text-gray-500">
                   반품이 없습니다.
