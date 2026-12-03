@@ -67,7 +67,7 @@ export default function AdminProductsPage() {
       await AdminProductsAPI.remove(deleteTargetId);
       await load();
     } catch (e) {
-      setErr(getApiErrorMessage(e, "삭제 실패"));
+      setErr(getApiErrorMessage(e, "판매 중지 실패"));
     } finally {
       setLoading(false);
       setDeleteOpen(false);
@@ -143,18 +143,18 @@ export default function AdminProductsPage() {
                     {(Number(p.price) || 0).toLocaleString()}원
                   </td>
                   <td className="border p-2">
-                    <Link className="underline" to={previewUrl}>
+                    {p.isActive === false ? "판매 중지됨" : <Link className="underline" to={previewUrl}>
                       상품 상세 보기
-                    </Link>
+                    </Link>}
                   </td>
                   <td className="border p-2">
                     <div className="flex gap-2">
-                      <Link
+                      {p.isActive !== false && <Link
                         to={previewUrl}
                         className="px-2 py-1 border rounded text-sm"
                       >
                         미리보기
-                      </Link>
+                      </Link>}
 
                       <Link
                         to={`/admin/products/${p.id}/edit`}
@@ -166,9 +166,10 @@ export default function AdminProductsPage() {
                       <button
                         type="button"
                         className="px-2 py-1 border rounded text-sm text-red-600"
+                        disabled={p.isActive === false}
                         onClick={() => openRemoveModal(p.id)}
                       >
-                        삭제
+                        판매 중지
                       </button>
                     </div>
                   </td>
@@ -188,9 +189,9 @@ export default function AdminProductsPage() {
       </div>
       <ConfirmModal
         open={deleteOpen}
-        title="상품 삭제"
-        message="이 상품을 삭제할까요? (복구 불가)"
-        confirmText="삭제"
+        title="상품 판매 중지"
+        message="판매를 중지하면 상품이 공개 목록에서 숨겨집니다. 기존 주문 내역은 유지됩니다."
+        confirmText="중지 확인"
         cancelText="취소"
         loading={loading}
         onConfirm={confirmRemove}

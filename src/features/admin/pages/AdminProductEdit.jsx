@@ -56,6 +56,7 @@ export default function AdminProductEdit() {
           productInfoMdUrl: data.productInfoMdUrl || "",
           lookMdUrl: data.lookMdUrl || "",
           updatedAt: data.updatedAt,
+          isActive: data.isActive,
           variants: data.variants.map(v => ({ ...v, original: v })),
         });
       } catch (e) {
@@ -142,10 +143,10 @@ export default function AdminProductEdit() {
     try {
       setLoading(true);
       await AdminProductsAPI.remove(id);
-      notify.success("삭제되었습니다.");
+      notify.success("판매를 중지했습니다.");
       nav("/admin/products");
     } catch (e) {
-      notify.error(getApiErrorMessage(e, "삭제 실패"));
+      notify.error(getApiErrorMessage(e, "판매 중지 실패"));
     } finally {
       setLoading(false);
       setDeleteOpen(false);
@@ -302,6 +303,7 @@ export default function AdminProductEdit() {
             <button 
               type="button"
               className="rounded-xl px-4 py-2 text-sm border"
+              disabled={form.isActive === false}
               onClick={() => nav(previewUrl)}
             >
               미리보기
@@ -312,17 +314,17 @@ export default function AdminProductEdit() {
             type="button"
             className="rounded-xl px-4 py-2 text-sm border"
             onClick={openRemoveProductModal}
-            disabled={loading}
+            disabled={loading || form.isActive === false}
           >
-            삭제
+            {form.isActive === false ? "판매 중지됨" : "판매 중지"}
           </button>
         </div>
       </form>
       <ConfirmModal
         open={deleteOpen}
-        title="상품 삭제"
-        message="이 상품을 삭제할까요? (복구 불가)"
-        confirmText="삭제"
+        title="상품 판매 중지"
+        message="판매를 중지하면 상품이 공개 목록에서 숨겨집니다. 기존 주문 내역은 유지됩니다."
+        confirmText="중지 확인"
         cancelText="취소"
         loading={loading}
         onConfirm={confirmRemoveProduct}
