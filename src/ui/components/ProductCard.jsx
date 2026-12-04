@@ -7,7 +7,7 @@ function formatWon(n) {
 
 export default function ProductCard({ product }) {
   const thumbnail =
-    product?.thumbnailUrl || (Array.isArray(product?.images) && product.images[0]?.url) || "/mood/no-image.png";
+    product?.thumbnailUrl || (Array.isArray(product?.images) && product.images[0]?.url) || "/mood/nothing.png";
 
   const price = typeof product?.price === "number" ? formatWon(product.price) : null;
 

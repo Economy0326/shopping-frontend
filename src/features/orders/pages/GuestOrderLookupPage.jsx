@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { OrdersAPI } from "features/orders/api/orders.api";
+import { rememberGuestPhone } from "features/orders/guestOrderPhone";
 import { getApiErrorMessage } from "shared/api/request";
 import { notify } from "shared/ui/notify";
 
@@ -28,7 +29,7 @@ export default function GuestOrderLookupPage() {
 
       await OrdersAPI.guestLookup({ orderId, phone });
 
-      sessionStorage.setItem(`guestOrderPhone:${orderId}`, phone);
+      rememberGuestPhone(orderId, phone);
 
       navigate(`/guest-orders/${orderId}`);
     } catch (e) {

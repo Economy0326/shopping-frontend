@@ -1,8 +1,10 @@
+import CancellationDetails from "features/orders/CancellationDetails";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { OrdersAPI } from "features/orders/api/orders.api";
-import { request, getApiErrorMessage } from "shared/api/request";
-import { SYSTEM } from "shared/api/endpoints";
+import { getGuestPhone } from "features/orders/guestOrderPhone";
+import { getApiErrorMessage } from "shared/api/request";
+import BankInstructions from "features/orders/BankInstructions";
 import { statusLabel, statusColor } from "shared/utils/orderStatusView";
 import { buildTrackingUrl } from "shared/utils/buildTrackingUrl";
 import {
@@ -47,7 +49,6 @@ export default function GuestOrderDetailPage() {
 
   const [order, setOrder] = useState(null);
   const [phone, setPhone] = useState("");
-  const [bankPolicy, setBankPolicy] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -61,7 +62,7 @@ export default function GuestOrderDetailPage() {
   const [returnSaving, setReturnSaving] = useState(false);
 
   const load = async () => {
-    const savedPhone = sessionStorage.getItem(`guestOrderPhone:${id}`);
+    const savedPhone = getGuestPhone(id);
 
     if (!savedPhone) {
       notify.error("비회원 주문조회 후 접근해주세요.");
@@ -92,11 +93,6 @@ export default function GuestOrderDetailPage() {
     // eslint-disable-next-line
   }, [id]);
 
-  useEffect(() => {
-    request(SYSTEM.POLICY("bankAccount"))
-      .then((res) => setBankPolicy(res?.data ?? null))
-      .catch(() => {});
-  }, []);
 
   const status = order?.status;
 
@@ -114,9 +110,6 @@ export default function GuestOrderDetailPage() {
   }, [order?.shipping?.carrier, order?.shipping?.trackingNo]);
 
   const submitCancel = async () => {
-    if (!cancelForm.reason.trim()) {
-      return notify.error("취소 사유를 입력해주세요.");
-    }
 
     try {
       setCancelSaving(true);
@@ -255,17 +248,12 @@ export default function GuestOrderDetailPage() {
         </div>
       </section>
 
+      <CancellationDetails order={order} />
       {showBankInfo && (
         <section className="border rounded-2xl p-4">
           <h2 className="font-bold mb-2">입금 안내</h2>
 
-          {bankPolicy?.value ? (
-            <p className="text-sm whitespace-pre-line">{bankPolicy.value}</p>
-          ) : (
-            <p className="text-sm text-gray-600">
-              무통장 입금 확인 후 배송이 진행됩니다.
-            </p>
-          )}
+          <BankInstructions />
 
           <p className="mt-2 text-sm">
             입금 금액: <b>{formatWon(order.amounts?.grandTotal)}</b>
@@ -373,7 +361,8 @@ export default function GuestOrderDetailPage() {
       >
         <input
           className="w-full border p-2 mb-2 rounded"
-          placeholder="사유"
+          placeholder="취소 사유(선택)"
+          maxLength={200}
           value={cancelForm.reason}
           onChange={(e) =>
             setCancelForm((f) => ({ ...f, reason: e.target.value }))
@@ -382,6 +371,7 @@ export default function GuestOrderDetailPage() {
         <textarea
           className="w-full border p-2 mb-3 rounded"
           placeholder="메모(선택)"
+          maxLength={1000}
           value={cancelForm.memo}
           onChange={(e) =>
             setCancelForm((f) => ({ ...f, memo: e.target.value }))

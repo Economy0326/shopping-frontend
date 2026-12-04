@@ -28,10 +28,9 @@ export default function SideMenu({ setShowMenu, setShowLoginModal }) {
     }
   };
 
-  const handleLogout = async () => {
-    await logout();
+  const handleLogout = () => {
     closeMenu();
-    nav("/");
+    logout();
   };
 
   return (

@@ -1,6 +1,6 @@
 // 상품 상세페이지
 // optionGroups.value(string) + stock 기반
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, NavLink } from "react-router-dom";
 
 import { useCart } from "features/cart/context/CartContext";
@@ -27,12 +27,6 @@ function TriangleArrow({
   );
 }
 
-// optionGroups에서 특정 옵션 value의 stock 찾기
-const getStockOfValue = (group, value) => {
-  const opts = Array.isArray(group?.options) ? group.options : [];
-  const found = opts.find((o) => String(o?.value) === String(value));
-  return Number(found?.stock ?? 0);
-};
 
 export default function ProductPage() {
   // useParams: 라우터 파라미터에서 상품 ID 가져오기
@@ -117,7 +111,6 @@ export default function ProductPage() {
 
   const rawPrice = product?.price;
   const hasPrice = typeof rawPrice === "number";
-  const formattedPrice = hasPrice ? rawPrice.toLocaleString() : null;
 
   // opitionGroups: size, color
   const optionGroups = Array.isArray(product?.optionGroups)
@@ -211,52 +204,15 @@ export default function ProductPage() {
     }
   };
 
-  // 현재 선택 기반 “조합 가능 재고(대략치)” 계산
-  // - 둘 다 선택되면 min(sizeStock, colorStock)
-  // - 하나만 선택되면 해당 옵션 stock
-  // - 최종 재고 검증은 주문 생성 시 백엔드가 수행
-  const selectedAvailableStock = useMemo(() => {
-    const hasSize = sizeOptions.length > 0;
-    const hasColor = colorOptions.length > 0;
-
-    const sizePicked = hasSize ? selectedSizeValue : "";
-    const colorPicked = hasColor ? selectedColorValue : "";
-
-    if (hasSize && sizePicked) {
-      const s = getStockOfValue(sizeGroup, sizePicked);
-      if (hasColor && colorPicked) {
-        const c = getStockOfValue(colorGroup, colorPicked);
-        return Math.min(s, c);
-      }
-      return s;
-    }
-
-    if (hasColor && colorPicked) {
-      return getStockOfValue(colorGroup, colorPicked);
-    }
-
-    // 아무것도 선택 안 했으면 제한 없음(버튼 활성화 판단은 validate에서 함)
-    return Infinity;
-  }, [
-    sizeGroup,
-    colorGroup,
-    sizeOptions.length,
-    colorOptions.length,
-    selectedSizeValue,
-    selectedColorValue,
-  ]);
-
-  /**
-   * 버튼 선택 가능 여부(단일 옵션 기준)
-   * - optionGroups의 stock 기준으로만 판단
-   * - size 버튼: sizeOption.stock > 0 이면 가능
-   * - color 버튼: colorOption.stock > 0 이면 가능
-   */
-  const isOptionAvailable = (groupKey, value) => {
-    const group = groupKey === "size" ? sizeGroup : colorGroup;
-    const stock = getStockOfValue(group, value);
-    return stock > 0;
-  };
+  const combinations = product?.combinations ?? [];
+  const selectedCombination = combinations.find(v =>
+    v.size === selectedSizeValue && v.color === selectedColorValue);
+  const selectedAvailableStock = selectedCombination?.stock ?? 0;
+  const priceDelta = selectedCombination?.priceDelta ?? 0;
+  const formattedPrice = hasPrice ? (rawPrice + priceDelta).toLocaleString() : null;
+  const isOptionAvailable = (key, value) => combinations.some(v =>
+    v[key] === value && v.stock > 0 &&
+    (key !== "color" || !selectedSizeValue || v.size === selectedSizeValue));
 
   useEffect(() => {
     let alive = true;
@@ -376,7 +332,7 @@ export default function ProductPage() {
       optionValues.color = selectedColorValue;
     }
 
-    addToCart(product, Math.max(1, qty), { optionValues, priceDelta: 0 });
+    addToCart(product, Math.max(1, qty), { optionValues, priceDelta });
     return true;
   };
 
@@ -542,7 +498,10 @@ export default function ProductPage() {
                       role="radio"
                       aria-checked={isSelected}
                       aria-label={`사이즈 ${val}`}
-                      onClick={() => setSelectedSizeValue(val)}
+                      onClick={() => {
+                        setSelectedSizeValue(val);
+                        if (!combinations.some(v => v.size === val && v.color === selectedColorValue && v.stock > 0)) setSelectedColorValue("");
+                      }}
                       disabled={soldOut}
                       className={[
                         "w-9 h-9 rounded-md border-2 flex items-center justify-center font-bold transition-colors select-none text-sm outline-none ring-0",

@@ -5,16 +5,14 @@ import LoginModal from "ui/components/LoginModal";
 import { useAuth } from "features/auth/context/AuthContext";
 
 export default function HeaderUnified({ showLogo = false }) {
-  const { user, ready, logout } = useAuth();
+  const { user, ready, logout, authRequired, setAuthRequired } = useAuth();
 
   const navigate = useNavigate();
   const location = useLocation();
 
   const [showMenu, setShowMenu] = useState(false);
-  const [showLogin, setShowLogin] = useState(false);
 
   useEffect(() => {
-    setShowLogin(false);
     setShowMenu(false);
   }, [location.pathname]);
 
@@ -37,11 +35,6 @@ export default function HeaderUnified({ showLogo = false }) {
     "outline-none ring-0 [appearance:none] select-none whitespace-nowrap";
 
   const tapNone = { WebkitTapHighlightColor: "transparent" };
-
-  const handleLogout = async () => {
-    await logout();
-    navigate("/");
-  };
 
   return (
     <>
@@ -123,7 +116,7 @@ export default function HeaderUnified({ showLogo = false }) {
           {!ready ? null : !isLoggedIn ? (
             <button
               type="button"
-              onClick={() => setShowLogin(true)}
+              onClick={() => setAuthRequired(true)}
               className={btn}
               style={tapNone}
             >
@@ -132,7 +125,7 @@ export default function HeaderUnified({ showLogo = false }) {
           ) : (
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={logout}
               className={`${btn} text-red-600 hover:text-red-700`}
               style={tapNone}
             >
@@ -145,11 +138,11 @@ export default function HeaderUnified({ showLogo = false }) {
       {showMenu && (
         <SideMenu
           setShowMenu={setShowMenu}
-          setShowLoginModal={setShowLogin}
+          setShowLoginModal={setAuthRequired}
         />
       )}
 
-      {showLogin && <LoginModal setShowLoginModal={setShowLogin} />}
+      {authRequired && <LoginModal onClose={() => setAuthRequired(false)} />}
     </>
   );
 }

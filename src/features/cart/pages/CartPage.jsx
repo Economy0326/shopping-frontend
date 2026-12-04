@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCart } from "features/cart/context/CartContext";
+import { useAuth } from "features/auth/context/AuthContext";
+import { attemptSlot } from "features/cart/checkoutAttempt";
 import { useBottomBarOffset } from "ui/hooks/useBottomBarOffset";
 
 // 안전 파싱
@@ -42,15 +44,12 @@ const getOptionStock = (product, key, value) => {
   const groups = Array.isArray(product?.optionGroups) ? product.optionGroups : [];
   const g = groups.find((x) => x?.key === key);
   if (!g) return null;
-  const opt = (g.options || []).find((o) => String(o?.value) === String(value));
+  const opt = Array.isArray(g.options) && g.options.find((o) => String(o?.value) === String(value));
   return opt?.stock ?? null;
 };
 
 /**
- * 현재 라인아이템의 "대략 재고 상한" 계산
- * - size/color 둘 다 있으면 min(sizeStock, colorStock)
- * - 하나만 있으면 그 stock
- * - 없으면 null(재고제한 없음으로 취급)
+ * 조합 목록을 저장하기 전의 장바구니만 옵션별 재고를 사용한다.
  */
 const getLineStockLimit = (it) => {
   const p = it?.product;
@@ -60,6 +59,12 @@ const getLineStockLimit = (it) => {
     it?.options?.optionValues && typeof it.options.optionValues === "object"
       ? it.options.optionValues
       : {};
+
+  if (Array.isArray(p.combinations)) {
+    const selected = p.combinations.find(combo =>
+      combo?.size === (ov.size ?? "") && combo?.color === (ov.color ?? ""));
+    return selected?.stock ?? 0;
+  }
 
   const hasSize = Object.prototype.hasOwnProperty.call(ov, "size");
   const hasColor = Object.prototype.hasOwnProperty.call(ov, "color");
@@ -81,7 +86,7 @@ const formatOption = (it) => {
       : {};
 
   const delta = Number(it?.options?.priceDelta) || 0;
-  const deltaLabel = delta ? ` (+${delta.toLocaleString()}원)` : "";
+  const deltaLabel = delta ? ` (${delta > 0 ? "+" : ""}${delta.toLocaleString()}원)` : "";
 
   const keys = Object.keys(ov).sort();
   if (!keys.length) return `수량(${qty}), 옵션없음${deltaLabel}`;
@@ -103,6 +108,7 @@ const stepQty =
 
 export default function CartPage() {
   const { cart, removeFromCart, changeQty } = useCart();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const bottomOffset = useBottomBarOffset();
@@ -211,7 +217,7 @@ export default function CartPage() {
 
     const limit = getLineStockLimit(it);
     if (typeof limit === "number" && limit >= 0) {
-      if (q > limit) {
+      if (q > limit && q > currentQty) {
         setNotice({
           type: "error",
           title: "재고 수량을 초과했습니다",
@@ -282,13 +288,8 @@ export default function CartPage() {
     // 정상 → checkout 이동
     navigate("/checkout", {
       state: {
+        checkoutSlot: attemptSlot(user),
         selectedKeys: selectedItems.map((it) => it.key),
-        selectedItems: selectedItems.map((it) => ({
-          key: it.key,
-          productId: it?.product?.id,
-          qty: it?.qty,
-          options: it?.options,
-        })),
       },
     });
   };

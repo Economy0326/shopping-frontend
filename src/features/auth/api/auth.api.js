@@ -1,58 +1,51 @@
 import { request } from "shared/api/request";
 import { AUTH } from "shared/api/endpoints";
-import { clearToken } from "shared/api/tokenMemory";
-import { markLoggedOut } from "shared/api/httpClient";
+import { getAuthVersion, noteIssuedCookieBearer, takeIssuedCookieBearer } from "shared/api/tokenMemory";
+import { pickData } from "shared/api/pickers";
+
+// 화면이 바뀌어도 브라우저는 Set-Cookie를 적용하므로 응답 순서를 보장한다.
+let cookieWrite = Promise.resolve();
+let pendingRefresh = null;
+function enqueueCookieWrite(operation) {
+  const pending = cookieWrite.then(operation);
+  cookieWrite = pending.then(() => {}, () => {});
+  return pending;
+}
+
+function postWithCookie(path, options = {}) {
+  return enqueueCookieWrite(async () => {
+    const response = await request(path, { ...options, method: "POST" });
+    noteIssuedCookieBearer(pickData(response)?.accessToken);
+    return response;
+  });
+}
 
 export const AuthAPI = {
-  async login({ email, password }) {
-    // 로그인 성공 시: loggedOut 해제
-    markLoggedOut(false);
-
-    return request(AUTH.LOGIN, {
-      method: "POST",
-      body: { email, password },
+  login(credentials) {
+    return postWithCookie(AUTH.LOGIN, { body: credentials });
+  },
+  register(credentials) {
+    return postWithCookie(AUTH.REGISTER, { body: credentials });
+  },
+  refresh() {
+    const version = getAuthVersion();
+    if (pendingRefresh?.version === version) return pendingRefresh.promise;
+    const promise = postWithCookie(AUTH.REFRESH, { silentAuth: true }).finally(() => {
+      if (pendingRefresh?.version === version) pendingRefresh = null;
+    });
+    pendingRefresh = { version, promise };
+    return promise;
+  },
+  logout(token) {
+    return enqueueCookieWrite(() => {
+      const cookieBearer = takeIssuedCookieBearer() || token;
+      return request(AUTH.LOGOUT, {
+        method: "POST",
+        headers: cookieBearer ? { Authorization: `Bearer ${cookieBearer}` } : {},
+      });
     });
   },
-
-  // 옵션(silentAuth 등)을 request()로 전달
-  async refresh(options = {}) {
-    return request(AUTH.REFRESH, { method: "POST", ...options });
-  },
-
-  async me(options = {}) {
-    return request(AUTH.ME, options);
-  },
-
-  async logout() {
-    // logout 시작 시점부터 자동 refresh 방지
-    markLoggedOut(true);
-
-    try {
-      return await request(AUTH.LOGOUT, { method: "POST" });
-    } finally {
-      clearToken();
-    }
-  },
-
-  async register({ email, password }) {
-    return request(AUTH.REGISTER, {
-      method: "POST",
-      body: { email, password },
-    });
-  },
-
-  // 비밀번호 재설정 요청(이메일 발송)
-  async resetRequest(email) {
-    return request(AUTH.PW_RESET_REQUEST, { method: "POST", body: { email } });
-  },
-
-  // 비밀번호 재설정 확인 (토큰 기반)
-  async resetConfirm(payload) {
-    return request(AUTH.PW_RESET_CONFIRM, { method: "POST", body: payload });
-  },
-
-  // 로그인 상태에서 비밀번호 변경
-  async changePassword(payload) {
-    return request(AUTH.PW_CHANGE, { method: "POST", body: payload });
+  changePassword(payload) {
+    return request(AUTH.PW_CHANGE, { method: "POST", body: payload, requireAccessToken: true });
   },
 };

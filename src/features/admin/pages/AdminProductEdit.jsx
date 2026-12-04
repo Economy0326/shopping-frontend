@@ -4,15 +4,13 @@ import { AdminProductsAPI } from "features/admin/api/adminProducts.api";
 import { getApiErrorMessage } from "shared/api/request";
 import { notify } from "shared/ui/notify";
 import ConfirmModal from "shared/ui/ConfirmModal";
+import VariantEditor, { variantChanges } from "./VariantEditor";
 
 function toNumber(v, fallback = 0) {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
 }
 
-function uid() {
-  return Math.random().toString(36).slice(2, 10);
-}
 
 export default function AdminProductEdit() {
   const nav = useNavigate();
@@ -34,7 +32,7 @@ export default function AdminProductEdit() {
     sizeGuideMdUrl: "",
     productInfoMdUrl: "",
     lookMdUrl: "",
-    optionGroups: [],
+    variants: [],
   });
 
   useEffect(() => {
@@ -47,12 +45,6 @@ export default function AdminProductEdit() {
         const data = res?.data ?? null;
         if (!data) return;
 
-        // normalize optionGroups: ensure each option has _tmpId for editing
-        const optionGroups = (data.optionGroups || []).map((g) => ({
-          key: g.key,
-          label: g.label,
-          options: (g.options || []).map((o) => ({ ...o, _tmpId: uid() })),
-        }));
 
         setForm({
           name: data.name || "",
@@ -63,7 +55,9 @@ export default function AdminProductEdit() {
           sizeGuideMdUrl: data.sizeGuideMdUrl || "",
           productInfoMdUrl: data.productInfoMdUrl || "",
           lookMdUrl: data.lookMdUrl || "",
-          optionGroups,
+          updatedAt: data.updatedAt,
+          isActive: data.isActive,
+          variants: data.variants.map(v => ({ ...v, original: v })),
         });
       } catch (e) {
         setErr(getApiErrorMessage(e, "상품 로드 실패"));
@@ -105,31 +99,6 @@ export default function AdminProductEdit() {
 
   const priceDisabled = isLook;
 
-  const updateOption = (groupKey, tmpId, patch) => {
-    setForm((prev) => ({
-      ...prev,
-      optionGroups: prev.optionGroups.map((g) => {
-        if (g.key !== groupKey) return g;
-        return {
-          ...g,
-          options: g.options.map((o) => (o._tmpId === tmpId ? { ...o, ...patch } : o)),
-        };
-      }),
-    }));
-  };
-
-  const addOption = (groupKey) => {
-    setForm((prev) => ({
-      ...prev,
-      optionGroups: prev.optionGroups.map((g) => {
-        if (g.key !== groupKey) return g;
-        return {
-          ...g,
-          options: [...g.options, { _tmpId: uid(), value: "", stock: 0 }],
-        };
-      }),
-    }));
-  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -145,18 +114,11 @@ export default function AdminProductEdit() {
         price: priceDisabled ? 0 : toNumber(form.price, 0),
         images: form.images, // url[]
         description: form.description,
-        sizeGuideMdUrl: form.sizeGuideMdUrl?.trim() || undefined,
-        productInfoMdUrl: form.productInfoMdUrl?.trim() || undefined,
-        lookMdUrl: priceDisabled ? form.lookMdUrl?.trim() || undefined : undefined,
-        optionGroups: (form.optionGroups || [])
-          .map((g) => ({
-            key: g.key,
-            label: g.label,
-            options: (g.options || [])
-              .map((o) => ({ value: String(o.value ?? "").trim(), stock: toNumber(o.stock, 0) }))
-              .filter((o) => o.value.length > 0),
-          }))
-          .filter((g) => !priceDisabled && g.options.length > 0),
+        sizeGuideMdUrl: form.sizeGuideMdUrl.trim(),
+        productInfoMdUrl: form.productInfoMdUrl.trim(),
+        lookMdUrl: priceDisabled ? form.lookMdUrl.trim() : "",
+        expectedUpdatedAt: form.updatedAt,
+        ...(!isLook && variantChanges(form.variants)),
       };
 
       await AdminProductsAPI.update(id, payload);
@@ -164,7 +126,7 @@ export default function AdminProductEdit() {
       notify.success("상품이 수정되었습니다.");
       nav("/admin/products");
     } catch (e) {
-      notify.error(getApiErrorMessage(e, "상품 수정 실패"));
+      setErr(e?.response?.status === 409 ? "상품 또는 재고가 변경되었습니다. 새로고침 후 다시 확인하세요." : getApiErrorMessage(e, "상품 수정 실패"));
     } finally {
       setSaving(false);
     }
@@ -181,10 +143,10 @@ export default function AdminProductEdit() {
     try {
       setLoading(true);
       await AdminProductsAPI.remove(id);
-      notify.success("삭제되었습니다.");
+      notify.success("판매를 중지했습니다.");
       nav("/admin/products");
     } catch (e) {
-      notify.error(getApiErrorMessage(e, "삭제 실패"));
+      notify.error(getApiErrorMessage(e, "판매 중지 실패"));
     } finally {
       setLoading(false);
       setDeleteOpen(false);
@@ -290,61 +252,7 @@ export default function AdminProductEdit() {
           </label>
         )}
 
-        {!isLook && (
-          <div className="border rounded p-3 space-y-4">
-            <div className="text-sm font-semibold">옵션/재고(optionGroups)</div>
-
-            {form.optionGroups.map((g) => (
-              <div key={g.key} className="border rounded p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="font-semibold">
-                    {g.label} <span className="text-xs text-gray-500">({g.key})</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="border rounded px-3 py-1 text-sm hover:bg-gray-50"
-                    onClick={() => addOption(g.key)}
-                  >
-                    + 옵션 추가
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {g.options.map((o) => (
-                    <div key={o._tmpId} className="flex gap-2 items-center">
-                      <input
-                        className="border rounded p-2 flex-1"
-                        value={o.value}
-                        onChange={(e) => updateOption(g.key, o._tmpId, { value: e.target.value })}
-                        placeholder="value (예: M / black)"
-                      />
-                      <input
-                        className="border rounded p-2 w-28"
-                        type="number"
-                        min="0"
-                        value={o.stock}
-                        onChange={(e) => updateOption(g.key, o._tmpId, { stock: e.target.value })}
-                        placeholder="stock"
-                      />
-                      <button
-                        type="button"
-                        className="rounded-xl px-4 py-2 text-sm border"
-                        onClick={openRemoveProductModal}
-                        disabled={loading}
-                      >
-                        삭제
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <p className="text-xs text-gray-500">
-                  stock=0이면 프론트에서 선택 불가(품절 처리)
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
+        {!isLook && <VariantEditor rows={form.variants} onChange={variants => setForm(f => ({...f, variants}))} />}
 
         <div className="border rounded p-3">
           <div className="flex items-center justify-between">
@@ -355,7 +263,7 @@ export default function AdminProductEdit() {
               <input
                 type="file"
                 multiple
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 className="hidden"
                 onChange={(e) => onUpload(Array.from(e.target.files || []))}
               />
@@ -383,7 +291,7 @@ export default function AdminProductEdit() {
         <div className="pt-2 flex gap-2">
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || loading || !form.updatedAt}
             className={`rounded-xl px-4 py-2 text-sm text-white ${
               saving ? "bg-gray-300 cursor-not-allowed" : "bg-black hover:opacity-90"
             }`}
@@ -395,6 +303,7 @@ export default function AdminProductEdit() {
             <button 
               type="button"
               className="rounded-xl px-4 py-2 text-sm border"
+              disabled={form.isActive === false}
               onClick={() => nav(previewUrl)}
             >
               미리보기
@@ -405,17 +314,17 @@ export default function AdminProductEdit() {
             type="button"
             className="rounded-xl px-4 py-2 text-sm border"
             onClick={openRemoveProductModal}
-            disabled={loading}
+            disabled={loading || form.isActive === false}
           >
-            삭제
+            {form.isActive === false ? "판매 중지됨" : "판매 중지"}
           </button>
         </div>
       </form>
       <ConfirmModal
         open={deleteOpen}
-        title="상품 삭제"
-        message="이 상품을 삭제할까요? (복구 불가)"
-        confirmText="삭제"
+        title="상품 판매 중지"
+        message="판매를 중지하면 상품이 공개 목록에서 숨겨집니다. 기존 주문 내역은 유지됩니다."
+        confirmText="중지 확인"
         cancelText="취소"
         loading={loading}
         onConfirm={confirmRemoveProduct}

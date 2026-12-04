@@ -1,19 +1,17 @@
 import { api } from "shared/api/httpClient";
+import { getAuthVersion } from "shared/api/tokenMemory";
 
 // axios 직접 호출 금지
 export async function request(path, options = {}) {
   const { method = "GET", params, body, headers = {}, silentAuth = false } = options;
 
-  const finalHeaders = { ...headers };
-
-  // silentAuth는 axios custom field 말고 헤더로 태그 박기
-  if (silentAuth) finalHeaders["x-silent-auth"] = "1";
-
   const reqConfig = {
     url: path,
     method,
     params,
-    headers: finalHeaders,
+    headers: { ...headers },
+    silentAuth,
+    authVersion: getAuthVersion(),
   };
 
   // body가 명시적으로 제공된 경우에만 data 필드를 포함
@@ -21,6 +19,7 @@ export async function request(path, options = {}) {
     reqConfig.data = body;
   }
 
+  if (options.requireAccessToken) reqConfig.requireAccessToken = true;
   const res = await api.request(reqConfig);
 
   return res.data;
@@ -63,6 +62,13 @@ export function mapCheckoutErrorToUx(code, message, details) {
         action: { type: "go_login", label: "로그인" },
       };
 
+    case "NOT_FOUND":
+      return {
+        title: "주문할 수 없는 상품입니다",
+        message: "상품 판매 상태가 변경되었습니다. 장바구니에서 주문 항목을 확인해주세요.",
+        action: { type: "go_cart", label: "장바구니로" },
+      };
+
     case "OUT_OF_STOCK":
       return {
         title: "재고가 부족합니다",
@@ -71,6 +77,8 @@ export function mapCheckoutErrorToUx(code, message, details) {
         action: { type: "go_cart", label: "장바구니로" },
       };
 
+    case "VARIANT_NOT_FOUND":
+    case "INVALID_VARIANT":
     case "INVALID_OPTION_COMBINATION":
       return {
         title: "옵션을 다시 확인해주세요",
@@ -87,10 +95,17 @@ export function mapCheckoutErrorToUx(code, message, details) {
         action: { type: "close", label: "확인" },
       };
 
+    case "INVALID_ORDER_AMOUNT":
+      return {
+        title: "주문 금액 확인",
+        message,
+        action: { type: "go_cart", label: "장바구니로" },
+      };
+
     case "VALIDATION_ERROR":
       return {
         title: "입력값이 올바르지 않습니다",
-        message: "필수 항목/형식을 다시 확인해주세요.",
+        message: message || "필수 항목과 형식을 다시 확인해주세요.",
         // details.errors 가 배열일 수 있음 (너 필터에서 그렇게 내려줌)
         fieldErrors: Array.isArray(details?.errors) ? details.errors : [],
         action: { type: "close", label: "확인" },

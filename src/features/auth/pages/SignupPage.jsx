@@ -1,24 +1,18 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { AuthAPI } from "features/auth/api/auth.api";
+import { useAuth } from "features/auth/context/AuthContext";
 import { getApiErrorMessage } from "shared/api/request";
-import { clearToken } from "shared/api/tokenMemory";
 
 export default function SignupPage() {
   const navigate = useNavigate();
+  const { register, loading } = useAuth();
   const [form, setForm] = useState({
     email: "",
     username: "",
     password: "",
     password2: "",
   });
-  const [loading, setLoading] = useState(false);
-
-  // 회원가입 페이지 진입 시 기존 토큰 삭제 (세션 꼬임 방지)
-  useEffect(() => {
-    clearToken();
-  }, []);
 
   const submit = async (e) => {
     // 폼 submit의 기본 새로고침/이동 막기
@@ -33,22 +27,12 @@ export default function SignupPage() {
       return;
     }
 
-    try {
-      setLoading(true);
-
-      await AuthAPI.register({
-        email: form.email.trim(),
-        password: form.password,
-      });
-
-      toast.success("회원가입 완료! 로그인해 주세요.");
-      navigate("/"); // 로그인 모달은 헤더에서 열도록
-    } catch (err) {
-      const status = err?.response?.status;
-      if (status === 409) toast.error("이미 가입된 이메일입니다.");
-      else toast.error(getApiErrorMessage(err, "회원가입 중 오류가 발생했습니다"));
-    } finally {
-      setLoading(false);
+    const result = await register({ email: form.email.trim(), password: form.password });
+    if (result.ok) {
+      toast.success("회원가입이 완료되었습니다.");
+      navigate("/");
+    } else if (result.error) {
+      toast.error(getApiErrorMessage(result.error, "회원가입 중 오류가 발생했습니다."));
     }
   };
 

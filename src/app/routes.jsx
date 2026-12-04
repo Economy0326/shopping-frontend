@@ -108,7 +108,7 @@ export default function AppRoutes() {
         {/* auth */}
         <Route path="auth/signup" element={<SignupPage />} />
         <Route path="auth/password-reset" element={<PasswordResetRequestPage />} />
-        <Route path="auth/reset-confirm" element={<PasswordChangePage />} />
+        <Route path="auth/reset-confirm" element={<PasswordResetRequestPage />} />
 
         {/* qna */}
         <Route path="qna" element={<QnaTabs />} />
@@ -142,7 +142,8 @@ export default function AppRoutes() {
           <Route path="products/:id/edit" element={<AdminProductEdit />} />
           <Route path="notices" element={<AdminNoticesPage />} />
           <Route path="qna" element={<AdminQnaPage />} />
-          <Route path="faq" element={<AdminFaqPage />} />
+          <Route path="faq" element={<AdminFaqPage key="faq" />} />
+          <Route path="bank-account" element={<AdminFaqPage key="bankAccount" policyKey="bankAccount" />} />
         </Route>
       </Route>
 
